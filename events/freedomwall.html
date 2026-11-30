@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>ARCHERSTUDIO</title>
+    <meta name="description" content="The ARTcher by ARCHERSTUDIO and BTLED ORG. Draw on your own tile and watch it replay on the shared wall." />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    
+    <link rel="icon" type="image/png" href="../resources/image/logo/logo4.png" />
+    <link rel="apple-touch-icon" href="../resources/image/logo/logo4.png" />
+    
+    <meta property="og:title" content="ARCHERSTUDIO — The ARTcher" />
+    <meta property="og:description" content="Draw on your own tile and watch it replay on the shared wall." />
+    <meta property="og:image" content="https://btledorg.github.io/site/resources/image/banner/freedom.png" />
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&family=Playfair+Display:wght@700;900&family=Press+Start+2P&family=Lobster&family=Pacifico&family=Dancing+Script:wght@700&family=Satisfy&family=Permanent+Marker&family=Gloria+Hallelujah&family=Shadows+Into+Light&family=Bebas+Neue&family=Bangers&family=Righteous&family=Fredoka:wght@600&family=Abril+Fatface&family=Special+Elite&family=Orbitron:wght@700&family=Creepster&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <link rel="stylesheet" href="../resources/css/freedomwall.css" />
+</head>
+<body>
+    
+    <div class="nickname-overlay" id="nickname-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="nickname-overlay-title">
+        <form class="nickname-card" onsubmit="saveNicknameOverlay(event)">
+            <div class="nickname-logo">
+                <img src="../resources/image/logo/logo4.png" alt="" onerror="this.style.display='none'">
+                <span>ARCHERSTUDIO</span>
+            </div>
+            <h2 class="nickname-title" id="nickname-overlay-title">Please Enter your Nickname</h2>
+            <p class="nickname-sub">This will appear as your name or alias when you post on the wall.</p>
+            <input type="text" id="overlay-nickname-input" class="name-input" maxlength="24" placeholder="Enter your nickname" autocomplete="off" />
+            <label class="anon-check-row" for="overlay-anon-check">
+                <input type="checkbox" id="overlay-anon-check" onchange="toggleOverlayAnon(this.checked)" />
+                <span>Or stay anonymous</span>
+            </label>
+            <div style="display:flex;gap:8px;">
+                <button type="button" class="btn btn-lg" id="overlay-cancel-btn" onclick="closeNicknameOverlay()" hidden style="flex:1;">Cancel</button>
+                <button type="submit" class="btn btn-accent btn-lg btn-block" style="flex:2;">Continue</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="modal-backdrop" id="color-modal" onclick="if(event.target===this) closeColorPicker()">
+        <div class="modal-box cp-box" role="dialog" aria-modal="true" aria-labelledby="cp-modal-title">
+            <div class="modal-head">
+                <h3 id="cp-modal-title">Pick a Color</h3>
+                <button type="button" class="btn btn-sm" onclick="closeColorPicker()">Cancel</button>
+            </div>
+            
+            <div class="cp-sv-wrap" id="cp-sv-wrap">
+                <canvas id="cp-sv-canvas" width="320" height="175"></canvas>
+                <div class="cp-sv-cursor" id="cp-sv-cursor"></div>
+            </div>
+            
+            <div class="cp-hue-wrap" id="cp-hue-wrap">
+                <div class="cp-hue-thumb" id="cp-hue-thumb"></div>
+            </div>
+            
+            <div class="cp-info-row">
+                <div class="cp-preview-pair" title="Previous vs Selected">
+                    <div class="cp-prev-old" id="cp-prev-old"></div>
+                    <div class="cp-prev-new" id="cp-prev-new"></div>
+                </div>
+                <input type="text" id="cp-hex-input" class="cp-hex-input" maxlength="7" value="#1D4ED8" aria-label="Hex color code" oninput="onCpHexInput(this.value)" />
+                <button type="button" class="btn btn-sm" onclick="saveCurrentToPalette()" title="Save color to palette">+ Save</button>
+            </div>
+            
+            <div>
+                <div class="saved-label" style="margin-bottom:6px;">Saved &amp; Used Colors</div>
+                <div class="cp-saved-grid" id="cp-saved-grid"></div>
+            </div>
+            
+            <div>
+                <div class="saved-label" style="margin-bottom:6px;">Quick Swatches</div>
+                <div class="cp-preset-grid" id="cp-preset-grid"></div>
+            </div>
+            
+            <button type="button" class="btn btn-accent btn-block" onclick="confirmColorPicker()">Use Color</button>
+        </div>
+    </div>
+    
+    <header class="topbar">
+        <button class="brand" onclick="switchView('home')" aria-label="ARCHERSTUDIO home">
+            <img src="../resources/image/logo/logo4.png" alt="" onerror="this.style.display='none'">
+            <span class="brand-stack">
+                <span class="brand-text">ARCHERSTUDIO</span>
+                <span class="brand-greeting" id="nav-greeting" hidden></span>
+            </span>
+        </button>
+        <span class="live-pill topbar-online-pill" id="online-pill" title="Users currently viewing or drawing">
+            <span class="live-dot"></span>
+            <span id="online-count">1</span>
+        </span>
+    </header>
+
+    <main id="view-home" class="view active">
+        <div class="doodles" aria-hidden="true">
+            <svg class="doodle d1" onclick="popDoodle(this)" viewBox="0 0 100 40"><path pathLength="1" style="--d:.1s" d="M4 24 C14 2, 22 2, 30 20 S46 38, 54 20 S72 2, 80 20 S92 34, 97 18"/></svg>
+            <svg class="doodle d2" onclick="popDoodle(this)" viewBox="0 0 100 100"><path pathLength="1" style="--d:.4s" d="M50 8 L61 38 L93 40 L68 60 L77 92 L50 74 L23 92 L32 60 L7 40 L39 38 Z"/></svg>
+            <svg class="doodle d3" onclick="popDoodle(this)" viewBox="0 0 100 100"><path pathLength="1" style="--d:.7s" d="M50 86 C8 56 14 18 38 22 C46 23 50 30 50 35 C50 30 54 23 62 22 C86 18 92 56 50 86 Z"/></svg>
+            <svg class="doodle d4" onclick="popDoodle(this)" viewBox="0 0 100 100"><path pathLength="1" style="--d:1s" d="M8 82 C20 30, 62 18, 70 44 C76 66, 44 66, 50 44 C54 30, 78 30, 90 58 M90 58 L74 56 M90 58 L92 42"/></svg>
+            <svg class="doodle d5" onclick="popDoodle(this)" viewBox="0 0 100 100"><path pathLength="1" style="--d:1.3s" d="M56 6 L26 54 L50 54 L42 94 L78 40 L54 40 Z"/></svg>
+            <svg class="doodle d6" onclick="popDoodle(this)" viewBox="0 0 100 100"><path pathLength="1" style="--d:1.6s" d="M14 88 L20 64 L68 16 L84 32 L36 80 Z M58 26 L74 42 M14 88 L30 82"/></svg>
+            <svg class="doodle d7" onclick="popDoodle(this)" viewBox="0 0 100 100"><path pathLength="1" style="--d:.9s" d="M50 12 V88 M12 50 H88"/></svg>
+            <svg class="doodle d8" onclick="popDoodle(this)" viewBox="0 0 100 70"><path pathLength="1" style="--d:1.2s" d="M10 40 C10 8, 80 4, 78 34 C76 62, 18 66, 24 36 C28 16, 66 16, 62 36"/></svg>
+            <svg class="doodle d9" onclick="popDoodle(this)" viewBox="0 0 100 100"><circle class="dot" style="--d:1.5s" cx="20" cy="30" r="7"/><circle class="dot" style="--d:1.65s" cx="58" cy="18" r="7"/><circle class="dot" style="--d:1.8s" cx="76" cy="62" r="7"/><circle class="dot" style="--d:1.95s" cx="34" cy="76" r="7"/></svg>
+            <svg class="doodle d10" onclick="popDoodle(this)" viewBox="0 0 100 100"><path pathLength="1" style="--d:1.8s" d="M52 10 C84 8, 94 44, 76 74 C58 98, 14 88, 10 54 C8 28, 30 14, 50 20"/></svg>
+        </div>
+        
+        <div class="landing-card">
+            <div class="season-banner" id="season-banner" hidden></div>
+            <h1 class="landing-title">The ARTcher</h1>
+            <p class="landing-desc">Draw, write, post it, and watch it replay.</p>
+            <div class="landing-buttons">
+                <button class="btn btn-primary btn-lg" onclick="switchView('draw')">Start drawing</button>
+                <button class="btn btn-lg" onclick="switchView('wall')">View the wall</button>
+            </div>
+            <div class="apk-prompt-card" id="apk-prompt-card" hidden>
+                <div class="apk-prompt-info">
+                    <span class="apk-prompt-ico" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+                    </span>
+                    <div class="apk-prompt-text">
+                        <div class="apk-prompt-title">Get the Android App</div>
+                        <div class="apk-prompt-sub">Fullscreen offline mode &amp; faster canvas</div>
+                    </div>
+                </div>
+                <div class="apk-prompt-actions">
+                    <a class="btn btn-accent btn-sm" id="apk-prompt-link" href="../resources/app/ARTcher.apk" download onclick="trackApkDownload()">APK</a>
+                    <button type="button" class="apk-dismiss-btn" onclick="dismissApkPrompt()" title="Not now" aria-label="Dismiss app download prompt">&times;</button>
+                </div>
+            </div>
+
+        </div>
+    </main>
+    
+    <section id="view-draw" class="view">
+        <div class="studio-wrap">
+            <div class="studio-bar">
+                <div class="history">
+                    <button class="chip-btn" id="undo-btn" onclick="undoStroke()" aria-label="Undo">
+                        <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>
+                    </button>
+                    <button class="chip-btn" id="redo-btn" onclick="redoStroke()" aria-label="Redo" disabled>
+                        <svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg>
+                    </button>
+                    <button class="chip-btn" id="sym-btn" onclick="cycleSymmetry()" title="Mirror Symmetry Mode">
+                        <svg viewBox="0 0 24 24"><line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="2 2"/><polyline points="8 8 4 12 8 16"/><polyline points="16 8 20 12 16 16"/></svg>
+                        <span id="sym-label">Off</span>
+                    </button>
+                </div>
+                <div class="studio-extra">
+                    <button class="btn btn-amber btn-sm" id="focus-upload-btn" onclick="uploadPending()" hidden>Upload (0)</button>
+                    <button type="button" class="chip-btn studio-tutorial-btn" id="studio-tutorial-btn" onclick="startTutorial()" aria-label="Start the drawing tutorial" title="Guided tour">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="11" x2="12" y2="16"></line><circle cx="12" cy="7.5" r=".7" fill="currentColor" stroke="none"></circle></svg>
+                    </button>
+                    
+                    <button type="button" class="chip-btn" id="ref-overlay-quick" onclick="toggleRefOverlay()" hidden aria-label="Show or hide reference overlay" title="Show / hide reference overlay">
+                        <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                    </button>
+                    
+                    <button type="button" class="chip-btn" id="panel-toggle" onclick="togglePanel()" aria-pressed="false" aria-label="Collapse side panel" title="Collapse / expand the side panel">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="15" y1="4" x2="15" y2="20"></line></svg>
+                    </button>
+                    <button type="button" class="chip-btn" id="fs-btn" onclick="toggleFullscreen()" hidden aria-label="Fullscreen" title="Fullscreen">
+                        <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
+                    </button>
+                </div>
+                <div class="studio-zoom-group" role="group" aria-label="Canvas zoom controls">
+                    <button type="button" class="studio-zoom-btn" id="studio-flip-btn" onclick="toggleStudioFlip()" aria-pressed="false" aria-label="Flip canvas horizontally" title="Flip view horizontally">⇋</button>
+                    <button type="button" class="studio-zoom-btn" onclick="rotateStudioBy(90)" aria-label="Rotate canvas view 90 degrees clockwise" title="Rotate view 90°">↻</button>
+                    <button type="button" class="studio-zoom-btn" onclick="zoomStudio(0.8)" aria-label="Zoom out canvas">&minus;</button>
+                    <button type="button" class="studio-zoom-btn studio-zoom-level" id="studio-zoom-label" onclick="resetStudioZoom()" title="Reset zoom & pan">100%</button>
+                    <button type="button" class="studio-zoom-btn" onclick="zoomStudio(1.25)" aria-label="Zoom in canvas">+</button>
+                </div>
+            </div>
+            
+            <div class="tool-dock" role="toolbar" aria-label="Drawing tools">
+                <button type="button" class="tool-btn active" data-tool="brush" onclick="setTool('brush')" title="Brush (B)">
+                    <svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"></path><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path></svg><span>Brush</span>
+                </button>
+                <button type="button" class="tool-btn" data-tool="eraser" onclick="setTool('eraser')" title="Eraser (E)">
+                    <svg viewBox="0 0 24 24"><path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.4 20"></path><path d="M6 11l7 7"></path></svg><span>Eraser</span>
+                </button>
+                <button type="button" class="tool-btn" data-tool="hand" onclick="setTool('hand')" title="Hand / Pan & Move Ref/Text (H)">
+                    <svg viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"></path><path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"></path><path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"></path><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path></svg><span>Hand</span>
+                </button>
+                <button type="button" class="tool-btn" data-tool="fill" onclick="setTool('fill')" title="Fill (G)">
+                    <svg viewBox="0 0 24 24"><path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11z"></path><path d="M5 2l5 5"></path><path d="M2 13h15"></path><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4z"></path></svg><span>Fill</span>
+                </button>
+                <button type="button" class="tool-btn" data-tool="eyedropper" onclick="setTool('eyedropper')" title="Pick Color (I)">
+                    <svg viewBox="0 0 24 24"><path d="M2 22l1-1h3l9-9"></path><path d="M3 21v-3l9-9"></path><path d="M15 6l3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z"></path></svg><span>Picker</span>
+                </button>
+                <button type="button" class="tool-btn radio-access-btn" id="radio-tool-btn" onclick="openRadioMode(true)" title="Play radio and open Radio Mode" aria-label="Play radio and open Radio Mode" aria-pressed="false">
+                    <svg viewBox="0 0 24 24"><path d="M4 8.5A12 12 0 0 1 20 8.5"></path><path d="M7 11.5a7.5 7.5 0 0 1 10 0"></path><path d="M10 14.5a3 3 0 0 1 4 0"></path><circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"></circle></svg><span>Radio</span>
+                </button>
+            </div>
+            
+            <div class="canvas-frame" id="canvas-frame">
+                <div class="canvas-stage" id="canvas-stage">
+                    <div class="ref-layer" id="ref-layer" hidden>
+                        <img id="ref-img" alt="Reference tracing overlay" />
+                    </div>
+                    <canvas id="draw-canvas" width="500" height="500"></canvas>
+                    <canvas id="preview-canvas" width="500" height="500"></canvas>
+                    <canvas id="collab-preview-canvas" width="500" height="500" aria-hidden="true"></canvas>
+                    <div id="collab-cursors" aria-hidden="true"></div>
+                    <div class="ref-layer ref-overlay" id="ref-overlay-layer" hidden><img id="ref-overlay-img" alt="Reference overlay" /></div>
+                    <div class="sym-guides" id="sym-guides" hidden>
+                        <div class="sym-line-v" id="sym-line-v"></div>
+                        <div class="sym-line-h" id="sym-line-h" hidden></div>
+                    </div>
+                    <div class="text-layer" id="text-layer"></div>
+                </div>
+            </div>
+            
+            <div class="draw-hud" id="draw-hud" role="status"><span class="dh-dot"></span><span id="dh-tool">Brush</span><span class="dh-sep">·</span><span id="dh-layer">Layer 1</span></div>
+            <div class="sheet" data-active-pane="style">
+                <div class="sheet-tabs" role="tablist">
+                    <button class="sheet-tab active" data-pane="style" role="tab" onclick="setDrawTab('style')">
+                        <svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.8.7-1.5 1.5-1.5H16c3.3 0 6-2.7 6-6 0-4.9-4.5-8.8-10-8.8z"/></svg>Style
+                    </button>
+                    <button class="sheet-tab" data-pane="ref" role="tab" onclick="setDrawTab('ref')">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>Trace
+                        <span class="ref-dot" id="ref-tab-dot" hidden></span>
+                    </button>
+                    <button class="sheet-tab" data-pane="text" role="tab" onclick="setDrawTab('text')">
+                        <svg viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>Text
+                    </button>
+                    <button class="sheet-tab" data-pane="layers" role="tab" onclick="setDrawTab('layers'); renderLayersPanel();">
+                        <svg viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>Layers
+                    </button>
+                    <button class="sheet-tab" data-pane="shapes" role="tab" onclick="setDrawTab('shapes'); syncShapePane();">
+                        <svg viewBox="0 0 24 24"><polygon points="12 3 22 20 2 20"/></svg>Shapes
+                    </button>
+                    <button class="sheet-tab" data-pane="post" role="tab" onclick="setDrawTab('post')">
+                        <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>Post<span class="post-dot" id="post-tab-dot" hidden></span>
+                    </button>
+                    <button class="sheet-tab" data-pane="team" role="tab" onclick="setDrawTab('team')">
+                        <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1"/><path d="M16 5.5a3 3 0 0 1 0 5.8"/><path d="M18 14a5 5 0 0 1 3 4.5V20"/></svg>Team
+                    </button>
+                </div>
+                
+                <div class="sheet-pane active" id="pane-style">
+                    <div class="row-between">
+                        <div class="swatches" id="swatch-list">
+                            <button type="button" class="color-pad-btn" id="color-pad-btn" onclick="openColorPicker()" title="Custom Color Picker" aria-label="Custom Color Picker"></button>
+                        </div>
+                    </div>
+                    <div class="saved-colors-bar" id="saved-colors-bar" hidden>
+                        <span class="saved-label">Saved</span>
+                        <div class="swatches" id="saved-swatch-list"></div>
+                    </div>
+                    <div class="sizes-and-fill">
+                        <div class="sizes" id="size-list"></div>
+                        <button type="button" class="fill-toggle-btn" id="shape-fill-btn" onclick="toggleShapeFill()" title="Fill inside Box & Circle shapes">
+                            <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:currentColor;"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+                            <span>Fill Shape</span>
+                        </button>
+                    </div>
+                    <div class="slider-row">
+                        <label for="brush-size-slider">Size</label>
+                        <input type="range" id="brush-size-slider" min="1" max="60" step="1" value="5" oninput="setBrushSize(this.value)" />
+                        <span class="slider-val" id="brush-size-val">5px</span>
+                    </div>
+                    <div class="slider-row">
+                        <label for="brush-kind-select">Brush</label>
+                        <select id="brush-kind-select" class="font-select" onchange="setBrushKind(this.value)">
+                            <option value="pen">Round Pen</option>
+                            <option value="marker">Marker</option>
+                            <option value="highlighter">Highlighter</option>
+                            <option value="dashed">Dashed</option>
+                            <option value="spray">Spray</option>
+                        </select>
+                    </div>
+                    <div class="slider-row">
+                        <label for="brush-stabilizer-slider">Stabilizer</label>
+                        <input type="range" id="brush-stabilizer-slider" min="0" max="100" step="1" value="0" oninput="setBrushStabilizer(this.value)" />
+                        <span class="slider-val" id="brush-stabilizer-val">0%</span>
+                    </div>
+                    <div class="slider-row">
+                        <span>Opacity</span>
+                        <input type="range" id="opacity-slider" min="10" max="100" step="5" value="100" oninput="setOpacity(this.value)" />
+                        <span class="slider-val" id="opacity-val">100%</span>
+                    </div>
+                    <div class="slider-row"><span>Paper</span><div class="swatches" id="paper-list"></div>
+                </div>
+            </div>
+            
+            <div class="sheet-pane" id="pane-ref">
+                <input type="file" id="ref-file-input" accept="image/*" hidden onchange="handleRefUpload(event)" />
+                
+                <div id="ref-empty-state">
+                    <button type="button" class="btn btn-primary btn-block" onclick="document.getElementById('ref-file-input').click()">
+                        <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                        Upload Reference Image
+                    </button>
+                </div>
+                
+                <div id="ref-controls" hidden style="display:flex;flex-direction:column;gap:8px;">
+                    <div class="slider-row">
+                        <span>Opacity</span>
+                        <input type="range" id="ref-opacity-slider" min="5" max="100" step="5" value="35" oninput="updateRefTransform()" />
+                        <span class="slider-val" id="ref-opacity-val">35%</span>
+                    </div>
+                    <div class="slider-row">
+                        <span>Size</span>
+                        <input type="range" id="ref-scale-slider" min="20" max="250" step="5" value="100" oninput="updateRefTransform()" />
+                        <span class="slider-val" id="ref-scale-val">100%</span>
+                    </div>
+                    <div class="slider-row">
+                        <span>Rotate</span>
+                        <input type="range" id="ref-rot-slider" min="-180" max="180" step="5" value="0" oninput="updateRefTransform()" />
+                        <span class="slider-val" id="ref-rot-val">0°</span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-block" id="ref-pick-btn" onclick="toggleRefPickMode()">Picker: Auto</button>
+                    <button type="button" class="btn btn-sm btn-block" id="ref-extract-palette-btn" onclick="extractReferencePalette()">Extract 6 Colors</button>
+                    
+                    <div class="slider-row">
+                        <span>Overlay</span>
+                        <input type="range" id="ref-overlay-opacity" min="5" max="100" step="5" value="35" oninput="updateRefOverlay()" />
+                        <span class="slider-val" id="ref-overlay-val">35%</span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-block" id="ref-overlay-btn" onclick="toggleRefOverlay()">Overlay on top: On</button>
+
+                    <div class="ref-actions-row">
+                        <button type="button" class="btn btn-sm" id="ref-gray-btn" onclick="toggleRefGrayscale()">B&amp;W</button>
+                        <button type="button" class="btn btn-sm" id="ref-vis-btn" onclick="toggleRefVisibility()">Hide</button>
+                        <button type="button" class="btn btn-sm" onclick="resetRefTransform()">Reset</button>
+                        <button type="button" class="btn btn-sm btn-danger" onclick="removeRefImage()">Remove</button>
+                    </div>
+                    <div class="ref-nudge-pad">
+                        <span style="font-size:11px;font-weight:600;color:var(--muted);margin-right:4px;">Move:</span>
+                        <button type="button" class="btn btn-sm" onclick="nudgeRef(-12, 0)" aria-label="Move left">&larr;</button>
+                        <button type="button" class="btn btn-sm" onclick="nudgeRef(0, -12)" aria-label="Move up">&uarr;</button>
+                        <button type="button" class="btn btn-sm" onclick="nudgeRef(0, 12)" aria-label="Move down">&darr;</button>
+                        <button type="button" class="btn btn-sm" onclick="nudgeRef(12, 0)" aria-label="Move right">&rarr;</button>
+                        <button type="button" class="btn btn-sm" onclick="document.getElementById('ref-file-input').click()">Change</button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="sheet-pane" id="pane-text">
+                <div class="text-tools">
+                    <button class="btn btn-primary" onclick="addText()">T&nbsp; Add text</button>
+                    <button class="btn" onclick="stampSelectedOrAllText()" title="Bake text onto canvas so you can draw over or erase it">✓&nbsp; Stamp</button>
+                    <select id="font-select" class="font-select full" onchange="changeTextFont(this.value)" aria-label="Choose font">
+                        <option value="Inter">Sans (Inter)</option>
+                        <option value="Caveat">Handwriting</option>
+                        <option value="Playfair Display">Serif</option>
+                        <option value="Press Start 2P">Pixel</option>
+                        <option value="JetBrains Mono">Mono</option>
+                        <option value="Lobster" style="font-family:'Lobster', cursive">Lobster (script)</option>
+                        <option value="Pacifico" style="font-family:'Pacifico', cursive">Pacifico (retro script)</option>
+                        <option value="Dancing Script" style="font-family:'Dancing Script', cursive">Dancing Script</option>
+                        <option value="Satisfy" style="font-family:'Satisfy', cursive">Satisfy (brush script)</option>
+                        <option value="Permanent Marker" style="font-family:'Permanent Marker', cursive">Permanent Marker</option>
+                        <option value="Gloria Hallelujah" style="font-family:'Gloria Hallelujah', cursive">Gloria Hallelujah (hand)</option>
+                        <option value="Shadows Into Light" style="font-family:'Shadows Into Light', cursive">Shadows Into Light</option>
+                        <option value="Bebas Neue" style="font-family:'Bebas Neue', Impact, sans-serif">Bebas Neue (tall caps)</option>
+                        <option value="Bangers" style="font-family:'Bangers', Impact, cursive">Bangers (comic)</option>
+                        <option value="Righteous" style="font-family:'Righteous', sans-serif">Righteous</option>
+                        <option value="Fredoka" style="font-family:'Fredoka', sans-serif">Fredoka (rounded)</option>
+                        <option value="Abril Fatface" style="font-family:'Abril Fatface', Georgia, serif">Abril Fatface (display serif)</option>
+                        <option value="Special Elite" style="font-family:'Special Elite', 'Courier New', monospace">Special Elite (typewriter)</option>
+                        <option value="Orbitron" style="font-family:'Orbitron', sans-serif">Orbitron (sci-fi)</option>
+                        <option value="Creepster" style="font-family:'Creepster', cursive">Creepster (spooky)</option>
+                    </select>
+                    <div class="pair">
+                        <button class="btn" onclick="changeTextSize(-1)" aria-label="Smaller text">A&minus; Smaller</button>
+                        <button class="btn" onclick="changeTextSize(1)" aria-label="Bigger text">A+ Bigger</button>
+                        <button class="btn btn-danger btn-icon" id="del-text-btn" onclick="removeSelectedText()" aria-label="Delete text" title="Delete the selected text (manage the rest in Layers)">
+                            <svg viewBox="0 0 24 24"><path d="M4 7h16"></path><path d="M9 7V4h6v3"></path><path d="M18 7l-1 13H7L6 7"></path></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="sheet-pane" id="pane-layers">
+                <div class="row-between wip-controls">
+                    <label class="sr-only" for="wip-select">Saved drawing draft</label>
+                    <select id="wip-select" class="font-select" onchange="switchWipDraft(this.value)" aria-label="Saved drawing draft"></select>
+                    <button type="button" class="btn btn-sm" id="rename-draft-btn" onclick="renameWipDraft()">Rename</button>
+                    <button type="button" class="btn btn-sm btn-primary" onclick="newWipDraft()">New Draft</button>
+                    <button type="button" class="btn btn-sm btn-danger" onclick="deleteWipDraft()">Delete</button>
+                </div>
+                <div class="row-between">
+                    <div style="display:flex;gap:6px;">
+                        <button type="button" class="btn btn-sm btn-primary" onclick="addDrawLayer()">+ Draw Layer</button>
+                        <button type="button" class="btn btn-sm" onclick="addText()">+ Text Layer</button>
+                    </div>
+                    <button type="button" class="btn btn-sm" onclick="mergeLayerDown()" title="Merge active layer down">Merge ↓</button>
+                </div>
+                <div class="layer-list" id="layer-list"></div>
+                <div class="layer-hint">Long-press a layer, then drag to reorder</div>
+            </div>
+            
+            <!-- SHAPES PANE -->
+            <div class="sheet-pane" id="pane-shapes">
+                <div class="shape-grid" id="shape-grid"></div>
+                <div class="slider-row">
+                    <span>Stroke</span>
+                    <input type="range" id="shape-size-slider" min="1" max="60" step="1" value="5" oninput="setShapeStroke(this.value)" />
+                    <span class="slider-val" id="shape-size-val">5px</span>
+                </div>
+                <div class="row-between">
+                    <button type="button" class="fill-toggle-btn shape-fill-toggle" onclick="toggleShapeFill()">
+                        <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:currentColor;"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+                        <span>Fill shape</span>
+                    </button>
+                    <button type="button" class="fill-toggle-btn" id="shape-lock-btn" onclick="toggleShapeLock()">Perfect shapes</button>
+                </div>
+                
+                <div class="ref-badge-note">Drag to draw. Select it to resize, move, or edit colour, size, opacity, and fill.</div>
+                <div class="row-between" id="shape-sel-row" hidden>
+                    <button type="button" class="btn btn-sm" onclick="selectShape(null)">Done</button>
+                    <button type="button" class="btn btn-sm btn-danger" onclick="deleteSelectedShape()">Delete shape</button>
+                </div>
+                
+            </div>
+            
+            <div class="sheet-pane" id="pane-post">
+                <div class="post-where" id="event-post-note">Posting to the main wall</div>
+                <input type="text" id="author-input" class="name-input" maxlength="24" placeholder="Your name or alias (optional)" oninput="handleStudioAuthorInput(this.value)" />
+                <label class="anon-check-row" for="post-anonymous">
+                    <input type="checkbox" id="post-anonymous" />
+                    <span>Be anonymous for this post</span>
+                </label>
+                <div class="post-meter" id="post-meter" data-state="empty">
+                    <div class="pm-top"><span>Post size</span><span class="pm-val" id="pm-val">0.000 MB</span></div>
+                    <div class="pm-track"><div class="pm-fill" id="pm-fill"></div></div>
+                    <div class="pm-hint" id="pm-hint">Draw something to see the size</div>
+                </div>
+                <button class="btn btn-accent btn-lg btn-block" id="submit-btn" onclick="submitToWall()">Post to wall</button>
+                <div class="studio-stats" id="studio-stats">0 strokes · 0 on wall</div>
+                <div class="post-tools">
+                    <button class="btn" onclick="previewDrawing()"><svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>Replay</button>
+                    <button class="btn" onclick="saveStudioPNG()"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>PNG</button>
+                    <button class="btn" onclick="shareStudio()"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.6" y1="13.5" x2="15.4" y2="17.5"></line><line x1="15.4" y1="6.5" x2="8.6" y2="10.5"></line></svg>Share</button>
+                    <button class="btn" onclick="videoStudio()"><svg viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2"></rect></svg>Video</button>
+                    <button class="btn btn-danger" onclick="clearCanvas()"><svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path></svg>Clear</button>
+                </div>
+            </div>
+            <div class="sheet-pane" id="pane-team">
+                <div class="collab-intro">
+                    <strong>Draw together</strong>
+                    <span>Invite one other artist to draw on this canvas in real time. Drawing strokes and pointers sync live; text and layer settings stay local.</span>
+                </div>
+                <div class="collab-status" id="collab-status" data-state="offline">Not collaborating</div>
+                <div class="collab-participants" id="collab-participants">Only you</div>
+                <div class="collab-invite" id="collab-invite" hidden>
+                    <label class="sr-only" for="collab-invite-link">Private collaboration invite link</label>
+                    <input type="text" id="collab-invite-link" readonly aria-label="Private collaboration invite link" />
+                    <button type="button" class="btn btn-sm" onclick="copyCollabInvite()">Copy link</button>
+                </div>
+                <div class="collab-qr-card" id="collab-qr-card" hidden>
+                    <img id="collab-invite-qr" alt="QR code for the private shared drawing room" />
+                    <p id="collab-qr-status" role="status" aria-live="polite">Generating room QR code…</p>
+                    <a class="btn btn-sm" id="collab-qr-download" download>Save QR code</a>
+                </div>
+                <div class="collab-note" id="collab-note">Joining replaces the active draft with the host's drawing. Save or switch drafts first if needed.</div>
+                <button type="button" class="btn btn-block" onclick="openQRScanner('team')">Scan collaboration invite QR</button>
+                <div class="collab-actions">
+                    <button type="button" class="btn btn-accent" id="collab-start-btn" onclick="startCollaboration()">Start shared room</button>
+                    <button type="button" class="btn btn-danger" id="collab-leave-btn" onclick="leaveCollaboration()" hidden>Leave room</button>
+                </div>
+            </div>
+            <button type="button" class="btn btn-accent btn-block focus-quick-post" id="focus-quick-post-btn" onclick="submitToWall()">Post to wall</button>
+        </div>
+    </div>
+</section>
+
+<section id="view-wall" class="view">
+    
+    <div class="curtain-stage" id="curtain-stage" hidden role="status" aria-live="polite">
+        <div class="curtain-panel left"></div>
+        <div class="curtain-panel right"></div>
+        <div class="curtain-emblem">
+            <img src="../resources/image/logo/archer.png" alt="" onerror="this.style.display='none'">
+            <div class="curtain-name">THE ARTcher</div>
+            <div class="curtain-sub">ARCHERSTUDIO</div>
+            <div class="curtain-event" id="curtain-event-name"></div>
+        </div>
+    </div>
+    
+    <div id="wall-viewport">
+        <canvas id="wall-canvas"></canvas>
+        <div id="wall-stage">
+            <div class="center-monument" id="center-monument">
+                <img src="../resources/image/logo/archer.png" alt="Event Logo" onerror="this.style.display='none'">
+                <div class="center-event-title">THE ARTcher</div>
+                <div class="center-event-sub">ARCHERSTUDIO</div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="wall-hud" aria-label="Wall controls">
+        <span class="hud-pill" id="wall-count" aria-live="polite">15 drawings</span>
+        
+        <button class="btn btn-amber" id="dock-upload-btn" onclick="uploadPending()" hidden aria-live="polite">
+            Upload (0)
+        </button>
+        
+        <form class="wall-search" role="search" onsubmit="searchWall(event)">
+            <input 
+            id="wall-search-input" 
+            type="search" 
+            placeholder="Find artist…" 
+            aria-label="Find artist" 
+            maxlength="24" 
+            autocomplete="off" 
+            enterkeyhint="search"
+            >
+            <button type="submit" class="search-submit" aria-label="Search wall" title="Search wall">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"></circle>
+                    <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+                </svg>
+            </button>
+        </form>
+        
+        <button type="button" class="btn btn-secondary" onclick="jumpToMyTile()" aria-label="Go to my tile">
+            My tile
+        </button>
+        <button type="button" class="btn btn-secondary wall-radio-btn" id="wall-radio-btn" onclick="openRadioMode(true)" aria-pressed="false" aria-label="Play radio and open Radio Mode">♪ Radio</button>
+        <button type="button" class="btn btn-secondary" id="event-btn" onclick="openEventModal()">Event</button>
+        <span class="hud-pill" id="event-pill" hidden></span>
+    </div>
+    
+    <canvas id="minimap" width="132" height="100" aria-label="Wall minimap"></canvas>
+    <div class="wall-fab" role="toolbar" aria-label="Wall controls">
+        <button class="fab-btn" onclick="replayAllDrawings()" title="Replay all drawings" aria-label="Replay all drawings">
+            <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+        </button>
+        <button class="fab-btn" id="refresh-btn" onclick="refreshWall()" title="Sync wall" aria-label="Sync wall">
+            <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+        </button>
+        <button class="fab-btn" onclick="toggleWallClean()" title="Whiteboard only (hide menus)" aria-label="Whiteboard only">
+            <svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+        </button>
+        <button class="fab-btn" onclick="resetFit()" title="Fit wall to screen" aria-label="Fit wall to screen">
+            <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>
+        </button>
+        <div class="fab-sep"></div>
+        <button class="fab-btn" onclick="zoomWall(1.25)" aria-label="Zoom in">+</button>
+        <button class="fab-btn" onclick="zoomWall(0.8)" aria-label="Zoom out">&minus;</button>
+    </div>
+</section>
+
+<section id="view-more" class="view">
+    <div class="more-wrap">
+        <h2 class="more-title">More</h2>
+
+        <div class="card" id="acct-profile-card">
+            <div class="card-head">Account &amp; Profile</div>
+            <div class="list-row" style="cursor:default">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                    <span><span id="acct-name">Guest</span><small id="acct-sub">Log in to keep your tiles</small></span>
+                </span>
+                <button type="button" class="btn btn-sm btn-primary" id="acct-btn">Log in / Register</button>
+            </div>
+            <button class="list-row" id="edit-alias-row" type="button" onclick="openNicknameOverlay(true)">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg>
+                    <span>Display name / Guest alias<small id="more-profile-name">Anonymous</small></span>
+                </span>
+            </button>
+        </div>
+
+        <div class="card" id="weather-location-card">
+            <div class="card-head">Weather location</div>
+            <div class="list-row weather-condition-row" style="cursor:default">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>
+                    <span>Current conditions<small>Tap the weather control to preview effects</small></span>
+                </span>
+                <button type="button" class="weather-pill" id="weather-pill" onclick="cycleWeatherPreview()" title="Live sky weather · Tap to preview weather effects"><span id="weather-pill-text">🌤️ Sky</span></button>
+            </div>
+            <div class="list-row weather-location-row" style="cursor:default">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"></path><circle cx="12" cy="10" r="2.5"></circle></svg>
+                    <span>Current area<small id="weather-location-status">Finding your location…</small><small id="weather-location-coordinates"></small></span>
+                </span>
+                <button type="button" class="btn btn-sm" onclick="refreshWeatherLocation()">Refresh</button>
+            </div>
+            <a class="list-row weather-location-map" id="weather-location-map" href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
+                    <span>Check address on map<small>Opens the selected coordinates in OpenStreetMap</small></span>
+                </span>
+                <span aria-hidden="true">↗</span>
+            </a>
+        </div>
+
+        <div class="card" id="help-info-card">
+            <div class="card-head">Help &amp; information</div>
+            <button type="button" class="list-row" onclick="startTutorial()" aria-label="Start the guided tour">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="11" x2="12" y2="16"></line><circle cx="12" cy="7.5" r=".7" fill="currentColor" stroke="none"></circle></svg>
+                    <span>Guided tour<small>Step-by-step help for drawing, posting, events, and Teams</small></span>
+                </span>
+                <span class="evlib-pill">Start</span>
+            </button>
+        </div>
+
+        <div class="card" id="more-community-card">
+            <div class="card-head">Notifications</div>
+            <div class="list-row more-notification-row" style="cursor:default">
+                <span class="lead">
+                    <span>Notifications<small>Reactions, event updates, and milestones</small></span>
+                </span>
+                <span id="notif-bell-slot"></span>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-head">ARTcher Radio</div>
+            <button type="button" class="list-row" id="mute-btn" onclick="toggleMusic()" aria-pressed="false" aria-label="Play or stop radio">
+                <span class="lead" style="min-width:0;">
+                    <svg id="mute-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                        <line x1="23" y1="9" x2="17" y2="15"></line>
+                        <line x1="17" y1="9" x2="23" y2="15"></line>
+                    </svg>
+                    <span style="min-width:0;">Play or stop radio<small id="music-status">Off · Tap to tune in</small></span>
+                </span>
+            </button>
+            <div class="radio-card-footer radio-card-player-actions">
+                <button type="button" class="btn btn-sm btn-primary" onclick="openRadioMode()" aria-haspopup="dialog">Open Radio Mode</button>
+                <div id="radio-mini-pill" hidden>
+                    <button type="button" class="radio-chip" id="radio-chip-btn" onclick="toggleRadioPopover(event)" aria-haspopup="true" aria-expanded="false" aria-label="Now playing" title="Now playing">
+                        <span class="mp-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+                    </button>
+                    <div class="radio-pop" id="radio-pop" hidden role="dialog" aria-label="Radio player">
+                        <span class="mp-text"><strong id="radio-mini-title">Radio</strong><small>Live radio</small></span>
+                        <button type="button" class="mp-btn" onclick="prevRadioStation()" aria-label="Previous station" title="Previous station">
+                            <svg viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" style="fill:currentColor"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+                        </button>
+                        <button type="button" class="mp-btn" onclick="nextRadioStation()" aria-label="Next station" title="Next station">
+                            <svg viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" style="fill:currentColor"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                        </button>
+                        <button type="button" class="mp-btn" onclick="closeRadioPopover(); toggleMusic()" aria-label="Stop radio" title="Stop radio">
+                            <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-head">Events &amp; Wall</div>
+            <button class="list-row" onclick="openEventModal()">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    <span>Join or host an event<small>Enter a code to open its own canvas</small></span>
+                </span>
+            </button>
+            <button class="list-row" onclick="saveWallPNG()">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span>Save wall as image<small>16:9 PNG of the whole wall</small></span>
+                </span>
+            </button>
+            <div class="list-row" style="cursor:default;">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    <span>Uploads<small id="more-upload-status">Nothing waiting</small></span>
+                </span>
+                <button class="btn btn-amber" id="more-upload-btn" onclick="uploadPending()" hidden>Upload (0)</button>
+            </div>
+        </div>
+
+        <div class="card" id="season-card">
+            <div class="card-head">Seasonal &amp; Holiday Theme</div>
+            <div class="list-row" style="cursor:default;">
+                <span class="lead">
+                    <span id="season-more-icon" style="font-size:20px;">🗓️</span>
+                    <span>Active Season<small id="season-more-label">Auto-detect (Standard)</small></span>
+                </span>
+                <select id="season-preview-select" class="font-select" style="width:auto;min-height:34px;font-size:12px;" onchange="setSeasonOverride(this.value)" aria-label="Preview seasonal theme">
+                    <option value="auto">Auto (Calendar)</option>
+                    <option value="none">Default</option>
+                    <option value="christmas">🎄 Christmas</option>
+                    <option value="newyear">🎆 New Year</option>
+                    <option value="valentines">💖 Valentine's</option>
+                    <option value="halloween">🎃 Halloween</option>
+                    <option value="philippines">🇵🇭 Buwan ng Wika / PH</option>
+                    <option value="lunar_new_year">🧧 Lunar New Year</option>
+                    <option value="holy_week">✝️ Holy Week</option>
+                    <option value="teachers_day">🍎 Teachers' Day</option>
+                    <option value="undas_all_saints">🕯️ Undas / All Saints'</option>
+                </select>
+            </div>
+            <label class="list-row">
+                <span>Seasonal falling effects</span>
+                <span class="switch"><input type="checkbox" id="opt-season-fx" checked onchange="applySeasonEffectsToggle()"></span>
+            </label>
+        </div>
+
+        <div class="card">
+            <div class="card-head">Options</div>
+            <label class="list-row">
+                <span>Canvas grid guide</span>
+                <span class="switch"><input type="checkbox" id="opt-grid" onchange="applyOptions()"></span>
+            </label>
+            <label class="list-row">
+                <span>Smooth brush strokes</span>
+                <span class="switch"><input type="checkbox" id="opt-smooth" checked onchange="applyOptions()"></span>
+            </label>
+            <label class="list-row">
+                <span>Wall tile borders</span>
+                <span class="switch"><input type="checkbox" id="opt-borders" onchange="applyOptions()"></span>
+            </label>
+            <label class="list-row">
+                <span>Seasonal events<small>Holiday themes, greetings &amp; effects</small></span>
+                <span class="switch"><input type="checkbox" id="opt-seasons" checked onchange="applySeasonsToggle(true)"></span>
+            </label>
+            <label class="list-row">
+                <span>Wall reactions<small>Show heart / star / fire counts on tiles</small></span>
+                <span class="switch"><input type="checkbox" id="opt-wall-reactions" checked onchange="applyWallReactionsToggle(true)"></span>
+            </label>
+            <label class="list-row">
+                <span>Wall minimap<small>Navigator map on the wall</small></span>
+                <span class="switch"><input type="checkbox" id="opt-minimap" checked onchange="applyOptions()"></span>
+            </label>
+            <label class="list-row">
+                <span>Weather system<small>Live sky, rain &amp; storm effects</small></span>
+                <span class="switch"><input type="checkbox" id="opt-weather" checked onchange="applyOptions()"></span>
+            </label>
+            <label class="list-row">
+                <span>Haptic feedback<small>Vibration on taps, strokes &amp; actions</small></span>
+                <span class="switch"><input type="checkbox" id="opt-haptic" checked onchange="applyOptions()"></span>
+            </label>
+        </div>
+
+        <div class="card" id="app-diagnostics-card">
+            <div class="diagnostics-heading">
+                <div>
+                    <div class="card-head">App logs</div>
+                    <small>Recent app activity and console output. Logs stay on this device.</small>
+                </div>
+                <div class="diagnostics-actions">
+                    <button type="button" class="btn btn-sm" id="app-diagnostics-toggle" aria-expanded="false" aria-controls="app-diagnostics-log" onclick="toggleAppDiagnostics()">Show logs</button>
+                    <button type="button" class="btn btn-sm" onclick="copyAppDiagnostics()">Copy</button>
+                    <button type="button" class="btn btn-sm" onclick="clearAppDiagnostics()">Clear</button>
+                </div>
+            </div>
+            <pre id="app-diagnostics-log" role="log" aria-label="Application logs" aria-live="polite" hidden>Waiting for app activity…</pre>
+        </div>
+
+        <div class="card" id="update-card" hidden>
+            <div class="card-head">App Updates</div>
+            <button class="list-row" id="update-row" type="button" onclick="runUpdateAction()">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span><span id="update-title">Check for updates</span><small id="update-sub">Tap to check</small></span>
+                </span>
+                <span class="evlib-pill" id="update-pill" hidden>New</span>
+            </button>
+        </div>
+        <div class="card" id="more-apk-card" hidden>
+            <div class="card-head">Android App</div>
+            <a class="list-row" id="more-apk-link" href="../resources/app/ARTcher-v1.11.apk" download onclick="trackApkDownload()" style="text-decoration:none;">
+                <span class="lead">
+                    <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span>Download Android App (.apk)<small>Faster offline drawing</small></span>
+                </span>
+            </a>
+        </div>
+
+        <div class="more-credit">ARCHERSTUDIO @ 2026</div>
+        <div class="more-credit" id="app-version-line" hidden></div>
+    </div>
+</section>
+
+<div class="modal-backdrop radio-mode-modal" id="radio-mode-modal" onclick="if(event.target===this) closeRadioMode()" aria-hidden="true">
+    <section class="modal-box radio-mode-box" role="dialog" aria-modal="true" aria-labelledby="radio-mode-heading" tabindex="-1">
+        <header class="radio-mode-header">
+            <div>
+                <h2 id="radio-mode-heading">Radio Mode</h2>
+
+            </div>
+            <button type="button" class="btn btn-sm radio-close-btn" id="radio-mode-close" onclick="closeRadioMode()" aria-label="Close Radio Mode">&times;</button>
+        </header>
+
+        <div class="radio-now-playing" aria-live="polite">
+            <div class="radio-now-icon" aria-hidden="true">♫</div>
+            <div class="radio-now-copy">
+                <span id="radio-mode-state">Ready when you are</span>
+                <strong id="radio-mode-title">Choose a station</strong>
+            </div>
+            <button type="button" class="btn btn-accent radio-play-btn" id="radio-mode-play-btn" onclick="toggleMusic()" aria-pressed="false" aria-label="Play radio">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"></polygon></svg>
+                <span id="radio-mode-play-label">Play</span>
+            </button>
+        </div>
+
+        <div class="radio-player-controls" role="group" aria-label="Station controls">
+            <button type="button" class="btn btn-sm" onclick="prevRadioStation()" aria-label="Previous station">‹ Previous</button>
+            <button type="button" class="btn btn-sm" onclick="nextRadioStation()" aria-label="Next station">Next ›</button>
+            <button type="button" class="btn btn-sm" id="radio-mode-autodj-btn" onclick="toggleRadioAutoDJ()" aria-pressed="false" title="Automatically change station every 12 minutes">Auto-DJ off</button>
+            <label class="radio-sleep-control">
+                <span>Sleep timer</span>
+                <select id="radio-sleep-select" class="font-select" onchange="setRadioSleepTimer(this.value)" aria-label="Stop radio after">
+                    <option value="0">Off</option>
+                    <option value="15">15 min</option>
+                    <option value="30">30 min</option>
+                    <option value="60">1 hour</option>
+                    <option value="120">2 hours</option>
+                </select>
+            </label>
+        </div>
+
+        <div class="radio-volume-row" id="volume-row">
+            <label for="music-volume-slider">Volume</label>
+            <input type="range" id="music-volume-slider" min="0" max="100" step="5" value="40" oninput="setMusicVolume(this.value)" />
+            <span class="slider-val" id="music-volume-val">40%</span>
+        </div>
+
+        <div class="radio-directory-heading">
+            <label for="radio-search-input">Stations</label>
+            <button type="button" class="btn btn-sm" onclick="refreshRadioStations()" aria-label="Refresh station list">Refresh</button>
+        </div>
+        <input type="search" class="name-input radio-search" id="radio-search-input" placeholder="Search station or country" oninput="renderRadioStationList()" autocomplete="off" />
+        <div class="radio-filter-list" role="group" aria-label="Filter radio stations">
+            <button type="button" class="radio-filter active" data-radio-filter="all" onclick="setRadioStationFilter('all')" aria-pressed="true">All</button>
+            <button type="button" class="radio-filter" data-radio-filter="filipino" onclick="setRadioStationFilter('filipino')" aria-pressed="false">Filipino</button>
+            <button type="button" class="radio-filter" data-radio-filter="english" onclick="setRadioStationFilter('english')" aria-pressed="false">English</button>
+            <button type="button" class="radio-filter" data-radio-filter="lofi" onclick="setRadioStationFilter('lofi')" aria-pressed="false">Lo-Fi · Worldwide</button>
+            <button type="button" class="radio-filter" data-radio-filter="favorites" onclick="setRadioStationFilter('favorites')" aria-pressed="false">★ Saved</button>
+        </div>
+        <div class="radio-station-list" id="radio-station-list" role="list" aria-label="Available radio stations" aria-live="polite"></div>
+    </section>
+</div>
+
+<section id="view-leaderboard" class="view">
+    <div class="more-wrap">
+        <h2 class="more-title">Leaderboard</h2>
+        <p class="lb-sub">Top 10 drawings ranked by ❤️ hearts.</p>
+        <div class="card">
+            <div class="card-head">Top 10 · most hearted</div>
+            <div id="lb-list" aria-live="polite"></div>
+        </div>
+    </div>
+</section>
+
+<button type="button" class="rail-tab" id="rail-tab" onclick="toggleRail()" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">
+    <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+</button>
+
+<nav class="bottom-nav" aria-label="Main navigation">
+    <button class="nav-item active" data-view="home" onclick="switchView('home')">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span>
+        <span>Home</span>
+    </button>
+    <button class="nav-item" data-view="draw" onclick="switchView('draw')" aria-label="Draw">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></span>
+        <span>Draw</span>
+    </button>
+    <button class="nav-item" data-view="wall" onclick="switchView('wall')">
+        <span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>
+        <span>Wall</span>
+    </button>
+    <button class="nav-item" data-view="leaderboard" onclick="switchView('leaderboard')">
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg></span>
+        <span>Leaders</span>
+    </button>
+    <button class="nav-item" data-view="more" onclick="switchView('more')">
+        <span class="ico"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg></span>
+        <span>More</span>
+        <span class="nav-badge" id="nav-badge" hidden>0</span>
+    </button>
+</nav>
+
+<div class="modal-backdrop" id="tile-modal" onclick="if(event.target===this) closeModal()">
+    <div class="modal-box">
+        <div class="modal-head">
+            <h3 id="modal-author">Anonymous</h3>
+            <button class="btn" onclick="closeModal()">Close</button>
+        </div>
+        <div class="modal-canvas-wrap">
+            <canvas id="modal-canvas" width="500" height="500"></canvas>
+        </div>
+        <div class="react-bar" id="react-bar">
+            <button type="button" class="react-btn" data-r="heart" onclick="toggleReaction('heart')">❤️ <span>0</span></button>
+            <button type="button" class="react-btn" data-r="star" onclick="toggleReaction('star')">⭐ <span>0</span></button>
+            <button type="button" class="react-btn" data-r="fire" onclick="toggleReaction('fire')">🔥 <span>0</span></button>
+        </div>
+        <div class="modal-actions">
+            <button class="btn btn-primary" id="modal-replay-btn">Replay strokes</button>
+            <button class="btn" id="modal-save-btn">Save PNG</button>
+        </div>
+        <div class="modal-actions">
+            <button class="btn" id="modal-share-btn">Share</button>
+            <button class="btn" id="modal-video-btn">Replay video</button>
+        </div>
+    </div>
+</div>
+
+<div class="confirm-backdrop" id="confirm-overlay" hidden role="presentation" onclick="if(event.target===this) cancelCriticalAction()">
+    <section class="confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+        <h2 id="confirm-title">Clear your canvas?</h2>
+        <p id="confirm-message">This will permanently remove the drawing and text currently on your canvas.</p>
+        <div class="confirm-actions">
+            <button class="btn" type="button" onclick="cancelCriticalAction()">Cancel</button>
+            <button class="btn btn-danger" id="confirm-continue" type="button" onclick="continueCriticalAction()">Continue</button>
+        </div>
+    </section>
+</div>
+
+<div class="modal-backdrop" id="rename-draft-modal" onclick="if(event.target===this) closeRenameDraftModal()">
+    <form class="modal-box" onsubmit="submitDraftRename(event)" role="dialog" aria-modal="true" aria-labelledby="rename-draft-title">
+        <div class="modal-head">
+            <h3 id="rename-draft-title">Rename drawing draft</h3>
+            <button type="button" class="btn btn-sm" onclick="closeRenameDraftModal()" aria-label="Close rename dialog">×</button>
+        </div>
+        <label class="sr-only" for="rename-draft-input">Draft name</label>
+        <input type="text" id="rename-draft-input" class="name-input" maxlength="32" autocomplete="off" placeholder="Give your draft a name" required />
+        <div class="modal-actions">
+            <button type="button" class="btn" onclick="closeRenameDraftModal()">Cancel</button>
+            <button type="submit" class="btn btn-accent">Save name</button>
+        </div>
+    </form>
+</div>
+
+<div class="modal-backdrop" id="whats-new-modal" onclick="if(event.target===this) closeWhatsNewModal()">
+    <section class="modal-box whats-new-box" role="dialog" aria-modal="true" aria-labelledby="whats-new-title" aria-describedby="whats-new-copy">
+        <div class="modal-head">
+            <h3 id="whats-new-title">What’s new</h3>
+            <span class="evlib-pill" id="whats-new-version"></span>
+        </div>
+        <p id="whats-new-copy"></p>
+        <button type="button" class="btn btn-accent btn-block" onclick="closeWhatsNewModal()">Got it</button>
+    </section>
+</div>
+
+<div class="modal-backdrop" id="event-modal" onclick="if(event.target===this) closeEventModal()">
+    <div class="modal-box ev-box" role="dialog" aria-modal="true" aria-labelledby="event-title">
+        <div class="modal-head">
+            <div class="ev-head-title">
+                <span class="ev-head-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </span>
+                <h3 id="event-title">Events</h3>
+            </div>
+            <button type="button" class="btn btn-sm ev-icon-only" onclick="closeEventModal()" aria-label="Close" title="Close">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+
+        <div class="ev-current" id="event-current" hidden>
+            <div class="ev-cur-top">
+                <strong id="event-cur-name">—</strong>
+                <small id="event-cur-left" class="ev-cur-meta"></small>
+            </div>
+            <button type="button" class="ev-code-pill" id="event-cur-code-btn" onclick="copyEventCode()" title="Tap to copy event code">
+                <span class="ev-code" id="event-cur-code">------</span>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <div class="ev-action-grid" id="event-cur-actions">
+                <button type="button" class="btn btn-sm ev-ico-btn" onclick="copyEventCode()">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <span>Copy code</span>
+                </button>
+                <button type="button" class="btn btn-sm ev-ico-btn" onclick="copyEventInvite()">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                    <span>Invite link</span>
+                </button>
+                <button type="button" class="btn btn-sm ev-ico-btn" onclick="openEventQR()">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM19 14h2v2h-2zM14 19h2v2h-2zM18 18h3v3h-3z"/></svg>
+                    <span>QR code</span>
+                </button>
+                <button type="button" class="btn btn-sm ev-ico-btn" onclick="switchScope(''); closeEventModal();">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                    <span>Main wall</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-danger ev-ico-btn ev-span-2" onclick="leaveEvent(false)">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    <span>Leave event</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="ev-join-block">
+            <div class="saved-label">Join with code</div>
+            <div class="ev-join-row">
+                <input type="text" id="event-code-input" class="name-input code" maxlength="8" placeholder="K7M2QX" aria-label="Event code" autocomplete="off" autocapitalize="characters"
+                onkeydown="if(event.key==='Enter') submitJoinCode()">
+                <button type="button" class="btn btn-accent ev-ico-btn" onclick="submitJoinCode()">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                    <span>Join</span>
+                </button>
+            </div>
+            <button type="button" class="btn btn-block ev-ico-btn ev-scan-btn" onclick="openQRScanner('event')">
+                <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v2M14 20h2M19 19h2v2"/></svg>
+                <span>Scan QR to join or connect</span>
+            </button>
+        </div>
+
+        <button type="button" class="btn btn-block ev-ico-btn" id="event-lib-btn" onclick="openEventLibrary()">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            <span>Event library</span>
+        </button>
+
+        <div class="host-controls" id="event-host-controls" hidden>
+            <label class="host-switch-row">
+                <span><strong>Hide arts for now</strong><small>Guests see a closed curtain and an empty wall. Only you can see the drawings.</small></span>
+                <span class="switch"><input type="checkbox" id="event-hide-switch" onchange="onHideSwitch(this)"></span>
+            </label>
+            <label class="host-switch-row">
+                <span><strong>Focus mode for invite links</strong><small>Guests open the drawing studio while arts are hidden.</small></span>
+                <span class="switch"><input type="checkbox" id="event-focus-switch" checked onchange="onFocusModeSwitch(this)"></span>
+            </label>
+            <label class="anon-check-row" for="event-confirm-reveal">
+                <input type="checkbox" id="event-confirm-reveal" checked onchange="onConfirmRevealToggle(this)">
+                <span>Ask before revealing</span>
+            </label>
+        </div>
+
+        <details id="event-host">
+            <summary class="saved-label ev-summary">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>Host an event</span>
+            </summary>
+            <div class="host-body">
+                <input type="text" id="event-name-input" class="name-input" maxlength="40" placeholder="Event name">
+                <select id="event-hours-select" class="font-select">
+                    <option value="1">Lasts 1 hour</option>
+                    <option value="2">Lasts 2 hours</option>
+                    <option value="4" selected>Lasts 4 hours</option>
+                    <option value="8">Lasts 8 hours</option>
+                    <option value="24">Lasts 1 day</option>
+                    <option value="72">Lasts 3 days</option>
+                    <option value="168">Lasts 1 week</option>
+                </select>
+                <label class="anon-check-row" for="event-start-hidden">
+                    <input type="checkbox" id="event-start-hidden">
+                    <span>Start with the curtain closed (hide arts)</span>
+                </label>
+                <button type="button" class="btn btn-primary ev-ico-btn" onclick="hostEvent()">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                    <span>Create event</span>
+                </button>
+                <button type="button" class="btn btn-danger ev-ico-btn" id="event-end-btn" onclick="endEventNow()" hidden>
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+                    <span>End &amp; archive current event now</span>
+                </button>
+            </div>
+        </details>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="qr-scan-modal" onclick="if(event.target===this) closeQRScanner()">
+    <section class="modal-box qr-scan-box" role="dialog" aria-modal="true" aria-labelledby="qr-scan-title">
+        <div class="modal-head">
+            <h3 id="qr-scan-title">Scan an ARTcher QR</h3>
+            <button type="button" class="btn btn-sm" onclick="closeQRScanner()" aria-label="Close QR scanner">Cancel</button>
+        </div>
+        <video id="qr-scan-video" class="qr-scan-video" playsinline muted aria-label="Camera QR preview"></video>
+        <p id="qr-scan-status" class="qr-scan-status" role="status" aria-live="polite">Starting camera…</p>
+        <button type="button" class="btn btn-accent btn-block" id="qr-scan-start" onclick="startQRScanner()">Start camera</button>
+        <div class="qr-scan-manual">
+            <label for="qr-scan-input">Or paste an event code or invite link</label>
+            <input type="text" id="qr-scan-input" class="name-input" maxlength="1000" autocomplete="off" placeholder="Event code or ARTcher invite link" onkeydown="if(event.key==='Enter') submitScannedQR()" />
+            <button type="button" class="btn btn-block" onclick="submitScannedQR()">Open invite in ARTcher</button>
+        </div>
+    </section>
+</div>
+
+<div class="modal-backdrop" id="captcha-modal" onclick="if(event.target===this) closeCaptcha()">
+    <div class="modal-box cap-box" role="dialog" aria-modal="true" aria-labelledby="captcha-title">
+        <div class="modal-head">
+            <h3 id="captcha-title">Captcha</h3>
+            <button type="button" class="btn btn-sm" onclick="closeCaptcha()">Cancel</button>
+        </div>
+        <div class="cap-canvas-wrap" id="captcha-wrap">
+            <canvas id="captcha-canvas" width="320" height="190" aria-label="Icon puzzle"></canvas>
+        </div>
+        <div class="cap-label">Tap these on the picture, in this order:</div>
+        <div id="captcha-target-order"></div>
+        <div class="cap-msg" id="captcha-msg"></div>
+        <div class="modal-actions">
+            <button type="button" class="btn btn-accent" id="captcha-submit" onclick="capSubmit()">Submit</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="tilepick-modal" onclick="if(event.target===this) closeTilePicker()">
+    <div class="modal-box tp-box" role="dialog" aria-modal="true" aria-labelledby="tilepick-title">
+        <div class="modal-head">
+            <h3 id="tilepick-title">Choose Your Tile</h3>
+            <button type="button" class="btn btn-sm" onclick="closeTilePicker()">Cancel</button>
+        </div>
+        <div class="tp-scroll" id="tilepick-scroll">
+            <canvas id="tilepick-canvas" aria-label="Wall tile map"></canvas>
+        </div>
+        <div class="cap-msg" id="tilepick-msg"></div>
+        <div class="tp-legend">
+            <span><i style="background:#cbd5e1"></i>Taken</span>
+            <span><i style="background:#dbeafe"></i>Center logo</span>
+            <span><i style="border:1.5px dashed #94a3b8"></i>Free</span>
+            <span><i style="background:#1d4ed8"></i>Your pick</span>
+        </div>
+        <div class="modal-actions">
+            <button type="button" class="btn" onclick="tpRandom()">Random spot</button>
+            <button type="button" class="btn btn-accent" id="tilepick-go" onclick="tpContinue()">Continue</button>
+        </div>
+    </div>
+</div>
+
+<canvas id="seasonal-canvas"></canvas>
+<canvas id="weather-canvas"></canvas>
+<canvas id="confetti-canvas"></canvas>
+<div class="toast" id="toast"></div>
+
+<div class="tutorial-first-prompt" id="tutorial-first-prompt" hidden>
+    <section class="tutorial-first-card" role="dialog" aria-modal="true" aria-labelledby="tutorial-first-title" aria-describedby="tutorial-first-copy">
+        <span class="tutorial-progress">WELCOME TO ARTCHER</span>
+        <h2 id="tutorial-first-title">Want a quick guided tour?</h2>
+        <p id="tutorial-first-copy">We can walk you through drawing, posting, events, and Teams. Reopen the tour anytime from Help &amp; information in More.</p>
+        <div class="tutorial-first-actions">
+            <button type="button" class="btn" onclick="dismissTutorialPrompt(false)">Maybe later</button>
+            <button type="button" class="btn btn-accent" onclick="dismissTutorialPrompt(true)">Start tutorial</button>
+        </div>
+    </section>
+</div>
+
+<div class="tutorial-overlay" id="tutorial-overlay" hidden>
+    <svg class="tutorial-shade" id="tutorial-shade" aria-hidden="true">
+        <defs>
+            <mask id="tutorial-mask" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse">
+                <rect id="tutorial-mask-base" fill="#fff"></rect>
+                <rect id="tutorial-mask-cutout" fill="#000" rx="10"></rect>
+            </mask>
+        </defs>
+        <rect id="tutorial-mask-dim" fill="rgba(8, 15, 30, .76)" mask="url(#tutorial-mask)"></rect>
+    </svg>
+    <div class="tutorial-highlight" id="tutorial-highlight" aria-hidden="true"></div>
+    <section class="tutorial-card" id="tutorial-card" role="dialog" aria-modal="true" aria-labelledby="tutorial-title" aria-describedby="tutorial-copy" tabindex="-1">
+        <div class="tutorial-card-top">
+            <span class="tutorial-progress" id="tutorial-progress"></span>
+            <button type="button" class="tutorial-skip" onclick="closeTutorial()">Skip tour</button>
+        </div>
+        <h2 id="tutorial-title"></h2>
+        <p id="tutorial-copy"></p>
+        <div class="tutorial-actions">
+            <button type="button" class="btn" id="tutorial-back" onclick="tutorialBack()">Back</button>
+            <button type="button" class="btn btn-accent" id="tutorial-next" onclick="tutorialNext()">Next</button>
+        </div>
+    </section>
+</div>
+
+<script src="../resources/js/qrcode-generator.js"></script>
+<script src="../resources/js/radio.js"></script>
+<script src="../resources/js/freedom.js">
+
+</script>
+
+</body>
+</html>
