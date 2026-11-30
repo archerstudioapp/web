@@ -252,7 +252,14 @@ function preloadAllFonts() {
     const savedBrushPrefs = lsGet(LS_BRUSH_PREFS, {});
     let currentSize = clamp(Number(savedBrushPrefs.size) || SIZES[1], 1, 60);
     let currentOpacity = 1;
-    let currentBrushKind = ["pen", "marker", "highlighter", "dashed", "spray"].includes(savedBrushPrefs.kind) ? savedBrushPrefs.kind : "pen";
+    const WALL_BRUSH_KINDS = ["pen", "pencil", "ink", "soft", "flat", "charcoal", "chalk", "watercolor", "pixel", "marker", "highlighter", "dashed", "dotted", "spray", "custom"];
+    let currentBrushKind = WALL_BRUSH_KINDS.includes(savedBrushPrefs.kind) ? savedBrushPrefs.kind : "pen";
+    let customBrushTip = null;
+    let customBrushTipName = "";
+    let customBrushTintCanvas = null;
+    let customBrushTintColor = "";
+    const CUSTOM_BRUSH_STORAGE_KEY = "archer_custom_brush_tip_v1";
+    let customBrushImportReady = false;
     let brushStabilizer = clamp(Number(savedBrushPrefs.stabilizer) || 0, 0, 100);
     let shapeFilled = false;
     let symmetryMode = "none";
@@ -1633,6 +1640,22 @@ function preloadAllFonts() {
             const size = document.getElementById("brush-size-slider");
             const sizeVal = document.getElementById("brush-size-val");
             const kind = document.getElementById("brush-kind-select");
+            if (kind) {
+                const brushOptions = [
+                    ["pen", "Round Pen"], ["pencil", "Pencil"], ["ink", "Ink Pen"],
+                    ["soft", "Soft Brush"], ["flat", "Flat Brush"], ["charcoal", "Charcoal"],
+                    ["chalk", "Chalk"], ["watercolor", "Watercolor"], ["pixel", "Pixel"],
+                    ["marker", "Marker"], ["highlighter", "Highlighter"],
+                    ["dashed", "Dashed"], ["dotted", "Dotted"], ["spray", "Spray"], ["custom", "Custom Stamp"]
+                ];
+                for (const [value, label] of brushOptions) {
+                    if (!kind.querySelector('option[value="' + value + '"]')) {
+                        const option = document.createElement("option");
+                        option.value = value; option.textContent = label; kind.appendChild(option);
+                    }
+                }
+                if (!customBrushImportReady) setupCustomBrushImport(kind);
+            }
             const stabilizer = document.getElementById("brush-stabilizer-slider");
             const stabilizerVal = document.getElementById("brush-stabilizer-val");
             const shapeSize = document.getElementById("shape-size-slider");
@@ -1649,6 +1672,142 @@ function preloadAllFonts() {
             });
         }
         
+        /* ARCHER_ADVANCED_BRUSHES_V1 */
+        function setupCustomBrushImport(kindSelect) {
+            customBrushImportReady = true;
+            const parent = kindSelect.parentElement || kindSelect;
+            let importButton = parent.querySelector(".custom-brush-import-btn");
+            let fileInput = parent.querySelector(".custom-brush-file-input");
+            if (!fileInput) {
+                fileInput = document.createElement("input");
+                fileInput.type = "file";
+                fileInput.accept = "image/png,.png,image/webp,.webp";
+                fileInput.className = "custom-brush-file-input";
+                fileInput.hidden = true;
+                parent.appendChild(fileInput);
+            }
+            if (!importButton) {
+                importButton = document.createElement("button");
+                importButton.type = "button";
+                importButton.className = "custom-brush-import-btn";
+                importButton.textContent = "Import PNG Brush";
+                importButton.style.cssText = "margin-top:6px;padding:6px 10px;border:1px solid var(--border-color,#cbd5e1);border-radius:8px;background:var(--panel-bg,#fff);color:inherit;font:inherit;font-size:12px;cursor:pointer";
+                importButton.addEventListener("click", () => fileInput.click());
+                parent.appendChild(importButton);
+            }
+            fileInput.addEventListener("change", () => {
+                const file = fileInput.files && fileInput.files[0];
+                if (!file) return;
+                if (!/^image\/(png|webp)$/.test(file.type) || file.size > 2 * 1024 * 1024) {
+                    showToast("Use a PNG/WebP brush tip up to 2 MB");
+                    fileInput.value = "";
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const image = new Image();
+                    image.onload = () => {
+                        if (image.width > 2048 || image.height > 2048) {
+                            showToast("Brush tip must be 2048 × 2048 px or smaller");
+                            return;
+                        }
+                        customBrushTip = image;
+                        customBrushTipName = file.name;
+                        customBrushTintCanvas = null; customBrushTintColor = "";
+                        try { localStorage.setItem(CUSTOM_BRUSH_STORAGE_KEY, String(reader.result)); }
+                        catch (_) { showToast("Brush loaded for this session; storage is full"); }
+                        currentBrushKind = "custom";
+                        syncBrushControls(); saveBrushPrefs();
+                        showToast("Custom brush loaded: " + file.name);
+                    };
+                    image.onerror = () => showToast("Could not read this brush image");
+                    image.src = String(reader.result);
+                };
+                reader.onerror = () => showToast("Could not import brush image");
+                reader.readAsDataURL(file);
+                fileInput.value = "";
+            });
+            if (!customBrushTip) {
+                try {
+                    const saved = localStorage.getItem(CUSTOM_BRUSH_STORAGE_KEY);
+                    if (saved) {
+                        const image = new Image();
+                        image.onload = () => { customBrushTip = image; customBrushTipName = "Saved brush"; customBrushTintCanvas = null; customBrushTintColor = ""; };
+                        image.src = saved;
+                    }
+                } catch (_) {}
+            }
+        }
+
+        function drawTexturedBrush(ctx, points, size, ratio, mode) {
+            const spacing = Math.max(2, size * (mode === "watercolor" ? 0.22 : 0.16));
+            const density = mode === "charcoal" ? 15 : mode === "chalk" ? 10 : mode === "watercolor" ? 7 : 5;
+            const radius = Math.max(1, size * (mode === "watercolor" ? 0.58 : 0.48)) * ratio;
+            const oldAlpha = ctx.globalAlpha;
+            const oldFill = ctx.fillStyle;
+            const oldComp = ctx.globalCompositeOperation;
+            ctx.globalCompositeOperation = "source-over";
+            const paintDot = (x, y, seed) => {
+                for (let j = 0; j < density; j++) {
+                    const n = seed * 37.71 + j * 19.19;
+                    const a = Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1 * Math.PI * 2;
+                    const d = Math.sqrt(Math.abs(Math.sin(n * 78.233) * 19341.357) % 1) * radius;
+                    const r = mode === "watercolor" ? Math.max(0.7, size * 0.10) * ratio : Math.max(0.45, size * 0.035) * ratio;
+                    ctx.globalAlpha = oldAlpha * (mode === "watercolor" ? 0.12 : mode === "chalk" ? 0.28 : 0.38);
+                    ctx.beginPath(); ctx.arc(x * ratio + Math.cos(a) * d, y * ratio + Math.sin(a) * d, r, 0, Math.PI * 2); ctx.fill();
+                }
+            };
+            let seed = 1;
+            if (points.length === 1) paintDot(points[0][0], points[0][1], seed);
+            for (let i = 1; i < points.length; i++) {
+                const a = points[i - 1], b = points[i];
+                const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+                const steps = Math.max(1, Math.ceil(len / spacing));
+                for (let j = 0; j <= steps; j++) {
+                    const t = j / steps;
+                    paintDot(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, seed++);
+                }
+            }
+            ctx.globalAlpha = oldAlpha; ctx.fillStyle = oldFill; ctx.globalCompositeOperation = oldComp;
+        }
+
+        function drawCustomBrushStamp(ctx, points, size, ratio) {
+            if (!customBrushTip || !customBrushTip.complete || !customBrushTip.naturalWidth) return false;
+            const spacing = Math.max(2, size * 0.22);
+            const tint = String(ctx.fillStyle || "#000000");
+            if (!customBrushTintCanvas || customBrushTintCanvas.width !== customBrushTip.naturalWidth || customBrushTintCanvas.height !== customBrushTip.naturalHeight || customBrushTintColor !== tint) {
+                customBrushTintCanvas = document.createElement("canvas");
+                customBrushTintCanvas.width = customBrushTip.naturalWidth;
+                customBrushTintCanvas.height = customBrushTip.naturalHeight;
+                const tintCtx = customBrushTintCanvas.getContext("2d");
+                tintCtx.drawImage(customBrushTip, 0, 0);
+                tintCtx.globalCompositeOperation = "source-in";
+                tintCtx.fillStyle = tint;
+                tintCtx.fillRect(0, 0, customBrushTintCanvas.width, customBrushTintCanvas.height);
+                customBrushTintColor = tint;
+            }
+            const stamp = (x, y, angle) => {
+                const w = size * ratio, h = w * (customBrushTip.naturalHeight / customBrushTip.naturalWidth);
+                ctx.save(); ctx.translate(x * ratio, y * ratio); ctx.rotate(angle);
+                ctx.drawImage(customBrushTintCanvas, -w / 2, -h / 2, w, h); ctx.restore();
+            };
+            if (points.length === 1) { stamp(points[0][0], points[0][1], 0); return true; }
+            let carry = 0;
+            for (let i = 1; i < points.length; i++) {
+                const a = points[i - 1], b = points[i];
+                const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+                if (!len) continue;
+                const angle = Math.atan2(dy, dx);
+                let distance = spacing - carry;
+                while (distance <= len) {
+                    const t = distance / len; stamp(a[0] + dx * t, a[1] + dy * t, angle);
+                    distance += spacing;
+                }
+                carry = (carry + len) % spacing;
+            }
+            return true;
+        }
+
         function setBrushSize(val) {
             currentSize = clamp(Number(val) || 1, 1, 60);
             syncBrushControls();
@@ -1657,7 +1816,11 @@ function preloadAllFonts() {
         }
         
         function setBrushKind(kind) {
-            if (!["pen", "marker", "highlighter", "dashed", "spray"].includes(kind)) return;
+            if (!WALL_BRUSH_KINDS.includes(kind)) return;
+            if (kind === "custom" && !customBrushTip) {
+                showToast("Import a transparent PNG brush tip first");
+                return;
+            }
             currentBrushKind = kind;
             syncBrushControls();
             saveBrushPrefs();
@@ -1669,7 +1832,14 @@ function preloadAllFonts() {
             saveBrushPrefs();
         }
         
-        Object.assign(window, { setBrushSize, setBrushKind, setBrushStabilizer });
+        Object.assign(window, { setBrushSize, setBrushKind, setBrushStabilizer, setTool, selectColor });
+        try {
+            Object.defineProperties(window, {
+                currentColor: { configurable:true, get:() => currentColor },
+                currentSize: { configurable:true, get:() => currentSize },
+                currentBrushKind: { configurable:true, get:() => currentBrushKind }
+            });
+        } catch (_) {}
         
         function selectColor(col, isCustomPad = false) {
             currentColor = col;
@@ -2722,7 +2892,7 @@ clampStudioPan();   // pan stays free at 100% too; tap the zoom % label to recen
                 const local = inverseStudioVector(projectedX, projectedY, studioScale, studioRotation, studioFlipX);
                 const x = Math.round(((local[0] + w / 2) / w) * 500);
                 const y = Math.round(((local[1] + h / 2) / h) * 500);
-                return [Math.max(0, Math.min(500, x)), Math.max(0, Math.min(500, y))];
+                return [x, y]; // Preserve pointer path beyond artboard; canvas clips visible pixels.
             }
             
             function updateTouchGesture(e) {
@@ -4116,12 +4286,33 @@ Object.assign(window, { startCollaboration, startCollabRoom, leaveCollaboration,
                         const kind = st.kind || "pen";
                         const size = st.s || 4;
                         const points = st.p;
-                        ctx.lineCap = kind === "marker" || kind === "pixel" ? "square" : "round";
+                        ctx.lineCap = kind === "marker" || kind === "pixel" || kind === "flat" ? "square" : "round";
                         ctx.lineJoin = ctx.lineCap;
-                        ctx.lineWidth = size * ratio * (kind === "marker" ? 1.4 : kind === "highlighter" ? 2.4 : 1);
+                        ctx.lineWidth = size * ratio * (kind === "marker" ? 1.4 : kind === "highlighter" ? 2.4 : kind === "flat" ? 2.1 : kind === "soft" ? 1.8 : 1);
                         if (kind === "highlighter") ctx.globalAlpha *= 0.3;
                         if (kind === "marker") ctx.globalAlpha *= 0.75;
+                        if (kind === "soft") ctx.globalAlpha *= 0.42;
+                        if (kind === "watercolor") ctx.globalAlpha *= 0.55;
                         if (kind === "dashed") ctx.setLineDash([size * ratio * 2, size * ratio * 1.4]);
+                        if (kind === "dotted") ctx.setLineDash([0, size * ratio * 2.4]);
+                        if (kind === "custom") {
+                            if (drawCustomBrushStamp(ctx, points, size, ratio)) return;
+                            // Fall back to a round pen if the imported image is unavailable.
+                        }
+                        if (kind === "charcoal" || kind === "chalk" || kind === "watercolor") {
+                            drawTexturedBrush(ctx, points, size, ratio, kind);
+                            return;
+                        }
+                        if (kind === "pencil") {
+                            ctx.globalAlpha *= 0.72;
+                            ctx.lineWidth *= 0.48;
+                        }
+                        if (kind === "ink") {
+                            ctx.lineWidth *= 0.82;
+                        }
+                        if (kind === "flat") {
+                            ctx.lineCap = "butt"; ctx.lineJoin = "bevel";
+                        }
                         if (kind === "spray") {
                             const radius = Math.max(2, size * 1.5) * ratio;
                             const spacing = Math.max(2, size * 0.65);
@@ -5813,10 +6004,20 @@ Object.assign(window, { startCollaboration, startCollabRoom, leaveCollaboration,
                             return Math.max(64, Math.min(256, Math.ceil(CELL_SIZE * scale * dpr)));
                         }
                         
+                        function tileRenderSignature(entry) {
+                            const strokes = entry && Array.isArray(entry.strokes) ? entry.strokes : [];
+                            const tail = strokes.length ? strokes[strokes.length - 1] : null;
+                            return String(strokes.length) + ":" +
+                                String(entry && (entry.updatedAt || entry.timestamp || "")) + ":" +
+                                String(tail && tail.p ? tail.p.length : "") + ":" +
+                                String(tail && tail.k || "");
+                        }
+
                         function getCachedTileCanvas(entry) {
                             let cached = tileBitmapCache.get(entry.id);
                             const size = wallTileBitmapSize();
-                            if (cached && cached.width === size) {
+                            const signature = tileRenderSignature(entry);
+                            if (cached && cached.width === size && cached.__fwSignature === signature) {
                                 tileBitmapCache.delete(entry.id);
                                 tileBitmapCache.set(entry.id, cached);
                                 return cached;
@@ -5829,6 +6030,7 @@ Object.assign(window, { startCollaboration, startCollabRoom, leaveCollaboration,
                             ctx.fillStyle = bgOf(entry.strokes);
                             ctx.fillRect(0, 0, size, size);
                             renderStrokesInstant(ctx, entry.strokes || [], size, false);
+                            cvs.__fwSignature = signature;
                             return cacheTileBitmap(entry.id, cvs);
                         }
                         
@@ -5855,6 +6057,7 @@ Object.assign(window, { startCollaboration, startCollabRoom, leaveCollaboration,
                             const showBorders = document.getElementById("opt-borders") && document.getElementById("opt-borders").checked;
                             const tileScreenSize = CELL_SIZE * scale;
                             
+                            const visibleCacheIds = new Set();
                             for (const entry of wallEntries) {
                                 const sx = entry.gx * tileScreenSize + panX;
                                 const sy = entry.gy * tileScreenSize + panY;
@@ -5865,7 +6068,8 @@ Object.assign(window, { startCollaboration, startCollabRoom, leaveCollaboration,
                                     ctx.fillStyle = bgOf(entry.strokes);
                                     ctx.fillRect(sx, sy, tileScreenSize, tileScreenSize);
                                     ctx.drawImage(replayCvs, sx, sy, tileScreenSize, tileScreenSize);
-                                } else {
+                                 } else {
+                                    visibleCacheIds.add(entry.id);
                                     const bmp = getCachedTileCanvas(entry);
                                     ctx.drawImage(bmp, sx, sy, tileScreenSize, tileScreenSize);
                                 }
@@ -5875,6 +6079,11 @@ Object.assign(window, { startCollaboration, startCollabRoom, leaveCollaboration,
                                     ctx.lineWidth = 1;
                                     ctx.strokeRect(sx, sy, tileScreenSize, tileScreenSize);
                                 }
+                            }
+                            if (tileBitmapCacheBytes > 12 * 1024 * 1024) {
+                                Array.from(tileBitmapCache.keys()).forEach(id => {
+                                    if (!visibleCacheIds.has(id)) deleteTileBitmapCache(id);
+                                });
                             }
                         }
                         
@@ -5937,7 +6146,12 @@ Object.assign(window, { startCollaboration, startCollabRoom, leaveCollaboration,
                             return null;
                         }
                         
+                        let initialWallRenderCompleted = false;
                         function renderWall(autoPlay = true) {
+                            if (!initialWallRenderCompleted) {
+                                autoPlay = false;
+                                initialWallRenderCompleted = true;
+                            }
                             if (typeof window.cancelUnifiedWallReplay === "function") {
                                 window.cancelUnifiedWallReplay();
                             }
@@ -5948,19 +6162,27 @@ Object.assign(window, { startCollaboration, startCollabRoom, leaveCollaboration,
                                 batchReplayRaf = 0;
                             }
                             activeReplayAnims.clear();
-                            clearTileBitmapCache();
-                            
                             const stage = document.getElementById("wall-stage");
-                            stage.querySelectorAll(".wall-tile").forEach(el => el.remove());
-                            
+                            const liveIds = new Set(wallEntries.map(entry => String(entry.id)));
+                            stage.querySelectorAll(".wall-tile").forEach(el => {
+                                if (!liveIds.has(String(el.dataset.id))) el.remove();
+                            });
                             layoutMonument();
                             updateWallCount();
                             
                             if (!userMoved) fitWallToScreen();
                             else applyStageTransform();
                             
-                            wallEntries.forEach((entry) => createWallTile(entry, false, false));
-                            
+                            wallEntries.forEach((entry) => {
+                                const existing = stage.querySelector('.wall-tile[data-id="' + CSS.escape(String(entry.id)) + '"]');
+                                if (existing) {
+                                    existing.style.left = entry.gx * CELL_SIZE + "px";
+                                    existing.style.top = entry.gy * CELL_SIZE + "px";
+                                    existing.classList.toggle("pending", !!entry._pending);
+                                } else {
+                                    createWallTile(entry, false, false);
+                                }
+                            });
                             if (autoPlay && wallEntries.length > 0) {
                                 startUnifiedWallReplay(wallEntries);
                             } else {
@@ -5972,6 +6194,26 @@ Object.assign(window, { startCollaboration, startCollabRoom, leaveCollaboration,
                         }
                         
                         function replayAllDrawings() { renderWall(true); }
+
+                        // Release wall-only rendering resources while another view is active.
+                        const wallViewElement = document.getElementById("view-wall");
+                        if (wallViewElement && !wallViewElement.__fwResourceObserver) {
+                            const wallResourceObserver = new MutationObserver(() => {
+                                if (!wallViewElement.classList.contains("active")) {
+                                    if (typeof window.cancelUnifiedWallReplay === "function") window.cancelUnifiedWallReplay();
+                                    activeReplayAnims.clear();
+                                    clearTileBitmapCache();
+                                    if (wallPaintRaf) {
+                                        cancelAnimationFrame(wallPaintRaf);
+                                        wallPaintRaf = 0;
+                                    }
+                                } else {
+                                    scheduleWallPaint();
+                                }
+                            });
+                            wallResourceObserver.observe(wallViewElement, { attributes: true, attributeFilter: ["class"] });
+                            wallViewElement.__fwResourceObserver = wallResourceObserver;
+                        }
                         
                         function applyStageTransform() {
                             const stage = document.getElementById("wall-stage");
@@ -12774,6 +13016,9 @@ var lastView = lsGet(LS_LAST_VIEW, "home");
 "use strict";
 if (window.__artPatchV5) return;
 window.__artPatchV5 = true;
+// The editor core lives in its own IIFE; expose its controls into this feature scope.
+let setTool = window.setTool;
+let selectColor = window.selectColor;
 
 const $ = id => document.getElementById(id);
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -12788,7 +13033,7 @@ function hook(name, make) {
 /* ======================================================================
    STATE
 ====================================================================== */
-const COMP_DURATIONS = [10, 15, 20, 30];
+const COMP_DURATIONS = [5, 10, 15, 20, 30];
 let compDurationMinutes = 10;
 let compDurationMs = compDurationMinutes * 60 * 1000;
 let compPhase = "idle";            // idle | invited | countdown | running | ending
@@ -13620,7 +13865,7 @@ function strokeZone(st) {
 }
 function compRadius() {
     if (currentTool === "eraser") return currentSize * 0.5 + 1;
-    const m = { pen: 0.5, dashed: 0.5, marker: 0.7, highlighter: 1.2, spray: 1.6 }[currentBrushKind] || 0.5;
+    const m = { pen: 0.5, pencil: 0.45, ink: 0.45, soft: 1.0, flat: 1.0, charcoal: 1.2, chalk: 1.2, watercolor: 1.4, pixel: 0.5, dashed: 0.5, marker: 0.7, highlighter: 1.2, spray: 1.6, custom: 1.0 }[currentBrushKind] || 0.5;
     return Math.min(120, currentSize * m + 1);
 }
 
@@ -14063,7 +14308,7 @@ function compRecvPosted(p) {
 }
 function compRecvAbort(p) {
     if (!collabChannel || collabIsHost || !p || p.peerId === collabSelfKey || compPhase === "idle") return;
-    compEnd("The host cancelled the competition");
+    compEnd(compPhase === "invited" ? "The host cancelled the duel invitation" : "The host cancelled the competition");
 }
 function compEnd(msg) {
     clearTimeout(compInviteTimer); clearInterval(compInvitePulse); clearTimeout(compGuestTimer); clearTimeout(compEarlyPostTimer);
@@ -15038,7 +15283,7 @@ setInterval(tick, 300);
 var __duelTypingUntil = 0, __duelTypingTimer = 0, __duelLastTypingSent = 0;
 var __duelRemoteTyping = "", __duelRemoteTypingTimer = 0;
 var __duelLastCountdownCue = -1, __duelLastUrgentCue = -1;
-var __duelModifiers = { monochrome:false, noEraser:false, speedDraw:false, limitedPalette:false, oneBrush:false };
+var __duelModifiers = { monochrome:false, noEraser:false, limitedPalette:false, oneBrush:false, hiddenColors:false, dotArt:false, randomEvents:false };
 var __duelMonoColor = "#0f172a";
 var __duelSummary = null, __duelPosted = false, __duelReplayBusy = false;
 var __duelPalette = ["#0f172a","#1d4ed8","#dc2626","#16a34a"];
@@ -15051,18 +15296,18 @@ function __duelModifierLabels(m) {
     const labels = [];
     if (m && m.monochrome) labels.push("Monochrome");
     if (m && m.noEraser) labels.push("No Eraser");
-    if (m && m.speedDraw) labels.push("Speed Draw");
     if (m && m.limitedPalette) labels.push("Limited Palette");
     if (m && m.oneBrush) labels.push("One Brush");
+    if (m && m.hiddenColors) labels.push("Hidden Colors");
+    if (m && m.dotArt) labels.push("Dot Art");
+    if (m && m.randomEvents) labels.push("Random Events");
     return labels;
 }
 function __duelSyncDuration() {
-    compDurationMs = __duelModifiers.speedDraw
-        ? Math.round(compDurationMinutes * 60000 * 0.65)
-        : compDurationMinutes * 60000;
+    compDurationMs = compDurationMinutes * 60000;
 }
 function __duelSetModifiers(next) {
-    __duelModifiers = Object.assign({ monochrome:false, noEraser:false, speedDraw:false, limitedPalette:false, oneBrush:false }, next || {});
+    __duelModifiers = Object.assign({ monochrome:false, noEraser:false, limitedPalette:false, oneBrush:false, hiddenColors:false, dotArt:false, randomEvents:false }, next || {});
     __duelSyncDuration();
 }
 function __duelToggleModifier(key, checked) {
@@ -15369,7 +15614,6 @@ if (typeof renderComp === "function") {
         const opts = [
             ["monochrome","Monochrome","One color only"],
             ["noEraser","No Eraser","Drawing only; eraser disabled"],
-            ["speedDraw","Speed Draw","35% shorter time limit"],
             ["limitedPalette","Limited Palette","Four preset colors only"],
             ["oneBrush","One Brush","Pen brush only"]
         ];
@@ -15450,7 +15694,7 @@ if (typeof setTool === "function") {
 if (typeof setBrushKind === "function") {
     const __oldSetBrushKind = setBrushKind;
     setBrushKind = window.setBrushKind = function (kind) {
-        if (compPhase === "running" && __duelModifiers.oneBrush && kind !== "pen") {
+        if (compPhase === "running" && __duelModifiers.oneBrush && !__duelModifiers.dotArt && kind !== "pen") {
             showToast("One Brush is active: Pen only"); return;
         }
         return __oldSetBrushKind.apply(this, arguments);
@@ -15459,8 +15703,8 @@ if (typeof setBrushKind === "function") {
 if (typeof selectColor === "function") {
     const __oldSelectColor = selectColor;
     selectColor = window.selectColor = function (color) {
-        if (compPhase === "running" && __duelModifiers.monochrome && String(color).toLowerCase() !== String(__duelMonoColor).toLowerCase()) {
-            showToast("Monochrome is active: one color only"); return;
+        if (compPhase === "running" && __duelModifiers.monochrome && !["#111111","#555555","#888888","#bbbbbb","#ffffff"].includes(String(color).toLowerCase())) {
+            showToast("Monochrome is active: use black, grey or white"); return;
         }
         if (compPhase === "running" && __duelModifiers.limitedPalette && !__duelPalette.includes(String(color).toLowerCase())) {
             showToast("Limited Palette is active: choose one of the four round colors"); return;
@@ -15469,10 +15713,10 @@ if (typeof selectColor === "function") {
     };
 }
 function __duelApplyStartRules() {
-    __duelMonoColor = (typeof currentColor === "string" ? currentColor : "#0f172a");
+    __duelMonoColor = "#111111";
     if (__duelModifiers.monochrome) selectColor(__duelMonoColor, true);
-    else if (__duelModifiers.limitedPalette && !__duelPalette.includes(String(currentColor).toLowerCase())) selectColor(__duelPalette[0], true);
-    if (__duelModifiers.oneBrush) setBrushKind("pen");
+    else if (__duelModifiers.limitedPalette && !__duelPalette.includes(String(currentColor).toLowerCase())) selectColor(__duelPalette[0], false);
+    if (__duelModifiers.oneBrush && !__duelModifiers.dotArt) setBrushKind("pen");
     __duelSyncDuration();
 }
 if (typeof compBeginLocal === "function") {
@@ -16788,6 +17032,574 @@ setInterval(() => {
 /* ARTCHER_PATCH_V8_END */
 
 
+/* ======================================================================
+   DUEL MODES + SYNCHRONIZED RANDOM EVENTS V1
+   Adds: Hidden Colors, Dot Art, optional random events, and match categories.
+   Host-authored configuration and event schedule are broadcast to the guest.
+====================================================================== */
+(function installDuelModesAndEvents() {
+    if (window.__duelModesEventsV1) return;
+    window.__duelModesEventsV1 = true;
+
+    const DEFAULT_MODS = {
+        monochrome:false, noEraser:false, limitedPalette:false, oneBrush:false,
+        hiddenColors:false, dotArt:false, randomEvents:false
+    };
+    const PRIMARY = ["#e52525", "#f5d426", "#2055d9"];
+    const GREYS = ["#111111", "#555555", "#888888", "#bbbbbb", "#ffffff"];
+    const ROUND_BRUSH_SIZE = 8;
+    const BRUSH_ROULETTE = ["pen", "pencil", "ink", "soft", "pixel", "spray"];
+    const EVENT_DURATION = 18000;
+    const TOPICS = ["Taho", "A sleepy dragon", "A tiny city", "A robot gardener", "A floating island", "A rainy afternoon", "A magical bakery", "A cat astronaut", "A friendly monster", "A treehouse", "A flying jeepney", "A dream machine"];
+    const CHARACTERS = ["A cheerful space explorer", "A shy forest guardian", "A tiny dragon", "A robot chef", "A mischievous cloud spirit", "A sleepy wizard", "A brave little turtle", "A friendly sea monster", "A time-traveling student", "A moon rabbit"];
+    const INTERPRETATIONS = ["Draw happiness as a place", "A machine that makes impossible things", "What a forgotten toy dreams about", "A city built by insects", "The world's friendliest monster", "A doorway to yesterday", "A festival on another planet", "A house that changes with the weather"];
+    const EVOLUTION_TASKS = ["Add a surprising background", "Turn your subject into a tiny world", "Add a new character who changes the story", "Transform one object into something unexpected", "Show your subject in a different season"];
+    const MYSTERY_TASKS = ["Include something that can fly", "Add a hidden face somewhere", "Use at least three different shapes", "Add a tiny secondary character", "Include an object that does not belong"];
+    const EVENT_NAMES = ["colorSwap", "brushRoulette", "shapeAttack", "colorLock", "silentRound", "last60", "mysteryChallenge"];
+
+    let mode = "classic";
+    let modeTopic = "";
+    let evolutionTask = "";
+    let eventsEnabled = false;
+    let nextEventAt = 0;
+    let eventSeq = 0;
+    let activeEvent = null;
+    let eventTicker = 0;
+    let eventExpiryTimer = 0;
+    let colorLockUntil = 0;
+    let silentUntil = 0;
+    let forcedBrushUntil = 0;
+    let originalBrushKind = null;
+    let originalBrushSize = null;
+    let last60Sent = false;
+    let configVersion = 1;
+    let savedSwatches = null;
+
+    const $ = id => document.getElementById(id);
+    function applyRoundPalette(colors) {
+        const swatches = Array.from(document.querySelectorAll("#swatch-list .swatch"));
+        if (!savedSwatches) savedSwatches = swatches.map(el => ({ el, color:el.dataset.color, background:el.style.backgroundColor, aria:el.getAttribute("aria-label"), onclick:el.onclick, hidden:el.hidden }));
+        const list = Array.isArray(colors) && colors.length ? colors : PRIMARY;
+        swatches.forEach((el, i) => {
+            if (i >= list.length) { el.hidden = true; return; }
+            const color = String(list[i]).toLowerCase();
+            el.hidden = false; el.dataset.color = color; el.style.backgroundColor = color;
+            el.setAttribute("aria-label", "Round color " + color);
+            el.onclick = () => selectColor(color, false);
+        });
+        const pad = $("color-pad-btn");
+        if (pad) { pad.disabled = true; pad.style.opacity = ".45"; pad.title = "Custom colors are disabled for this round"; }
+        document.querySelectorAll(".saved-swatch").forEach(el => { el.disabled = true; el.style.opacity = ".4"; });
+    }
+    function restoreRoundPalette() {
+        if (savedSwatches) savedSwatches.forEach(item => {
+            item.el.hidden = item.hidden;
+            if (item.color == null) delete item.el.dataset.color; else item.el.dataset.color = item.color;
+            item.el.style.backgroundColor = item.background;
+            if (item.aria == null) item.el.removeAttribute("aria-label"); else item.el.setAttribute("aria-label", item.aria);
+            item.el.onclick = item.onclick;
+        });
+        savedSwatches = null;
+        const pad = $("color-pad-btn");
+        if (pad) { pad.disabled = false; pad.style.opacity = ""; pad.title = ""; }
+        document.querySelectorAll(".saved-swatch").forEach(el => { el.disabled = false; el.style.opacity = ""; });
+    }
+    const isHost = () => !!collabIsHost;
+    const isDuelActive = () => ["countdown", "running", "ending"].includes(compPhase);
+    const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+    const safeSend = (event, payload) => {
+        try { if (collabChannel && typeof collabSend === "function") collabSend(event, payload); } catch (e) { console.warn("Duel sync failed", e); }
+    };
+    const esc = value => typeof window.esc === "function" ? window.esc(String(value)) : String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+    function getConfig() {
+        return {
+            version: configVersion,
+            mode,
+            topic: modeTopic,
+            evolutionTask,
+            eventsEnabled,
+            modifiers: Object.assign({}, __duelModifiers, { speedDraw:false })
+        };
+    }
+    function applyConfig(cfg) {
+        if (!cfg || typeof cfg !== "object") return;
+        mode = ["classic", "mystery", "sameCharacter", "interpretation", "evolution"].includes(cfg.mode) ? cfg.mode : "classic";
+        modeTopic = String(cfg.topic || "").slice(0, 100);
+        evolutionTask = String(cfg.evolutionTask || "").slice(0, 140);
+        eventsEnabled = !!cfg.eventsEnabled;
+        __duelSetModifiers(Object.assign({}, DEFAULT_MODS, cfg.modifiers || {}));
+        __duelModifiers.speedDraw = false;
+    }
+    function createTopic() {
+        evolutionTask = "";
+        if (mode === "classic") return String(compPreCat || pick(TOPICS));
+        if (mode === "mystery") return pick(TOPICS);
+        if (mode === "sameCharacter") return pick(CHARACTERS);
+        if (mode === "interpretation") return pick(INTERPRETATIONS);
+        if (mode === "evolution") {
+            evolutionTask = pick(EVOLUTION_TASKS);
+            return pick(TOPICS);
+        }
+        return String(compPreCat || pick(TOPICS));
+    }
+    function displayTopic() {
+        if (mode === "mystery" && compPhase === "invited") return "Mystery topic · revealed at GO!";
+        return modeTopic || compCat || compPreCat || "Random topic";
+    }
+    function modeLabel() {
+        return ({classic:"Classic Duel", mystery:"Mystery Duel", sameCharacter:"Same Character", interpretation:"Interpretation Duel", evolution:"Evolution Duel"})[mode] || "Classic Duel";
+    }
+    function sendConfig() {
+        safeSend("duel-config", { peerId:collabSelfKey, id:compId, config:getConfig() });
+    }
+
+    // New settings UI replaces the previous modifier card while preserving the existing card layout.
+    function renderSettings() {
+        const pane = $("pane-compete");
+        if (!pane || compPhase !== "idle" || !collabChannel || !isHost()) return;
+        const card = pane.querySelector(".cp-duration-row")?.closest(".cp-card");
+        if (!card) return;
+        card.querySelector(".duel-modifiers")?.remove();
+        card.querySelector(".duel-modes-events")?.remove();
+        const section = document.createElement("section");
+        section.className = "duel-modes-events";
+        section.style.cssText = "margin-top:12px;border-top:1px solid var(--line,#e2e8f0);padding-top:11px;display:grid;gap:10px";
+        section.innerHTML = `
+          <div>
+            <div class="cp-label">Duel category</div>
+            <select id="duel-mode-select" class="cp-btn" style="width:100%;text-align:left;margin-top:6px">
+              <option value="classic">Classic Duel · Same random topic</option>
+              <option value="mystery">Mystery Duel · Reveal at GO!</option>
+              <option value="sameCharacter">Same Character · Shared character prompt</option>
+              <option value="interpretation">Interpretation Duel · Unusual prompt</option>
+              <option value="evolution">Evolution Duel · New requirement halfway</option>
+            </select>
+            <p class="cp-note" id="duel-mode-description" style="margin:5px 0 0"></p>
+          </div>
+          <label style="display:flex;align-items:center;gap:9px;padding:5px 0;font-size:12px">
+            <input id="duel-random-events" type="checkbox"><span><b>Enable random events</b><small style="display:block;color:var(--muted,#64748b)">Color Swap, Brush Roulette, Shape Attack, Color Lock, Silent Round, Last 60 Seconds and Mystery Challenge.</small></span>
+          </label>
+          <div style="border-top:1px solid var(--line,#e2e8f0);padding-top:9px">
+            <div class="cp-label">Optional round modifiers</div>
+            <div id="duel-modifier-options" style="display:grid;gap:2px;margin-top:5px"></div>
+          </div>`;
+        const options = [
+            ["monochrome", "Monochrome", "Black, grey and white only"],
+            ["noEraser", "No Eraser", "Eraser tool disabled"],
+            ["limitedPalette", "Limited Palette", "5 random colors, the same for both artists"],
+            ["oneBrush", "One Brush", "Pen brush only"],
+            ["hiddenColors", "Hidden Colors", "Opponent's selected color and palette stay hidden until the match ends"],
+            ["dotArt", "Dot Art", "Dots only: dotted brush, fixed at 8 px" ]
+        ];
+        const holder = section.querySelector("#duel-modifier-options");
+        options.forEach(([key, title, desc]) => {
+            const label = document.createElement("label");
+            label.style.cssText = "display:flex;align-items:flex-start;gap:9px;padding:5px 0;font-size:12px";
+            const input = document.createElement("input");
+            input.type = "checkbox"; input.checked = !!__duelModifiers[key]; input.dataset.modifier = key;
+            input.addEventListener("change", () => {
+                __duelModifiers[key] = input.checked;
+                if (key === "monochrome" && input.checked) __duelModifiers.limitedPalette = false;
+                if (key === "limitedPalette" && input.checked) __duelModifiers.monochrome = false;
+                renderComp(); sendConfig();
+            });
+            const copy = document.createElement("span");
+            const titleEl = document.createElement("b"); titleEl.textContent = title;
+            const descEl = document.createElement("small"); descEl.textContent = desc; descEl.style.cssText = "display:block;color:var(--muted,#64748b)";
+            copy.append(titleEl, descEl); label.append(input, copy); holder.appendChild(label);
+        });
+        card.appendChild(section);
+        const topicLabel = Array.from(card.querySelectorAll(".cp-label")).find(el => el.textContent.trim().toLowerCase() === "random topic");
+        const topicValue = card.querySelector(".cp-cat");
+        if (topicLabel) topicLabel.textContent = mode === "sameCharacter" ? "Character prompt" : mode === "interpretation" ? "Interpretation prompt" : mode === "evolution" ? "Starting topic" : mode === "mystery" ? "Mystery topic" : "Random topic";
+        if (topicValue && mode !== "classic") topicValue.textContent = mode === "mystery" ? "Hidden until GO!" : mode === "sameCharacter" ? "A character will be selected at start" : mode === "interpretation" ? "An unusual prompt will be selected at start" : "A topic and halfway challenge will be selected at start";
+        const select = section.querySelector("#duel-mode-select");
+        select.value = mode;
+        select.addEventListener("change", () => {
+            mode = select.value;
+            const desc = section.querySelector("#duel-mode-description");
+            if (desc) desc.textContent = mode === "evolution" ? "A second drawing requirement appears halfway through the duel." : mode === "mystery" ? "The prompt stays hidden in the invite and appears when the countdown finishes." : mode === "sameCharacter" ? "Both artists draw the same randomly selected character." : mode === "interpretation" ? "Both artists interpret the same unusual idea." : "Both artists draw the same random topic.";
+            sendConfig();
+        });
+        const desc = section.querySelector("#duel-mode-description");
+        if (desc) desc.textContent = mode === "evolution" ? "A second drawing requirement appears halfway through the duel." : mode === "mystery" ? "The prompt stays hidden in the invite and appears when the countdown finishes." : mode === "sameCharacter" ? "Both artists draw the same randomly selected character." : mode === "interpretation" ? "Both artists interpret the same unusual idea." : "Both artists draw the same random topic.";
+        const events = section.querySelector("#duel-random-events");
+        events.checked = eventsEnabled;
+        events.addEventListener("change", () => { eventsEnabled = events.checked; sendConfig(); });
+    }
+
+    if (typeof renderComp === "function") {
+        const previousRender = renderComp;
+        renderComp = function () {
+            const result = previousRender.apply(this, arguments);
+            renderSettings();
+            return result;
+        };
+        window.renderComp = renderComp;
+    }
+
+    // Host chooses a category prompt before inviting. Mystery prompt is not sent to the guest until GO.
+    if (typeof compStartClick === "function") {
+        const previousStart = compStartClick;
+        compStartClick = window.compStartClick = function () {
+            if (!isHost() || compPhase !== "idle") return previousStart.apply(this, arguments);
+            modeTopic = createTopic();
+            compPreCat = modeTopic;
+            if (mode === "mystery") compPreCat = "Mystery topic";
+            return previousStart.apply(this, arguments);
+        };
+    }
+    if (typeof beginInviteAsHost === "function") {
+        const previousInvite = beginInviteAsHost;
+        beginInviteAsHost = function () {
+            const actual = modeTopic || String(arguments[0] || compPreCat);
+            const shown = mode === "mystery" ? "Mystery topic" : actual;
+            const result = previousInvite.call(this, shown);
+            sendConfig();
+            return result;
+        };
+    }
+
+    // Ensure the guest gets category + modifier configuration before countdown, and mystery prompt only at GO.
+    if (typeof compRecvInvite === "function") {
+        const previousReceiveInvite = compRecvInvite;
+        compRecvInvite = function (p) {
+            if (p && p.duelConfig) applyConfig(p.duelConfig);
+            return previousReceiveInvite.apply(this, arguments);
+        };
+    }
+    if (typeof compRecvAccept === "function") {
+        const previousAccept = compRecvAccept;
+        compRecvAccept = function (p) {
+            if (modeTopic) compCat = modeTopic;
+            const result = previousAccept.apply(this, arguments);
+            sendConfig();
+            return result;
+        };
+    }
+    if (typeof compRecvGo === "function") {
+        const previousGo = compRecvGo;
+        compRecvGo = function (p) {
+            if (p && p.duelConfig) applyConfig(p.duelConfig);
+            if (p && p.cat) modeTopic = String(p.cat);
+            return previousGo.apply(this, arguments);
+        };
+    }
+
+    // Attach the complete config to the authoritative invite/start packets.
+    if (typeof collabSend === "function") {
+        const previousSend = collabSend;
+        collabSend = function (event, payload) {
+            if (payload && (event === "comp-invite" || event === "comp-go")) {
+                payload.duelConfig = getConfig();
+                if (event === "comp-invite" && mode === "mystery") payload.cat = "Mystery topic";
+                if (event === "comp-go") payload.cat = modeTopic || compCat || payload.cat;
+            }
+            return previousSend.apply(this, arguments);
+        };
+    }
+
+    // Config broadcast handler (for a guest who receives the host's pre-start changes).
+    if (typeof extraHandlers === "function") {
+        const previousHandlers = extraHandlers;
+        extraHandlers = function (channel) {
+            previousHandlers.apply(this, arguments);
+            if (!channel || channel.__duelModesEventsBound) return;
+            channel.__duelModesEventsBound = true;
+            channel.on("broadcast", { event:"duel-config" }, ({payload}) => {
+                if (!payload || payload.peerId === collabSelfKey || payload.id !== compId) return;
+                applyConfig(payload.config);
+                if (compPhase === "invited") renderComp();
+            });
+            channel.on("broadcast", { event:"duel-random-event" }, ({payload}) => {
+                if (!payload || payload.peerId === collabSelfKey || payload.id !== compId) return;
+                applyRandomEvent(payload, false);
+            });
+        };
+    }
+
+    function setToastBanner(title, description, duration) {
+        let node = $("duel-live-event-banner");
+        if (!node) {
+            node = document.createElement("div"); node.id = "duel-live-event-banner";
+            node.style.cssText = "position:fixed;z-index:12050;top:calc(env(safe-area-inset-top,0px) + 16px);left:50%;transform:translateX(-50%);width:min(92vw,420px);padding:12px 15px;border-radius:14px;background:rgba(15,23,42,.96);color:white;box-shadow:0 12px 35px #0004;text-align:center;pointer-events:none;opacity:0;transition:opacity .18s;font:600 13px/1.4 system-ui";
+            document.body.appendChild(node);
+        }
+        node.innerHTML = "";
+        const strong = document.createElement("strong"); strong.textContent = title;
+        const small = document.createElement("div"); small.textContent = description || ""; small.style.cssText = "font-size:11px;opacity:.82;margin-top:3px";
+        node.append(strong, small); node.style.opacity = "1";
+        clearTimeout(node._hideTimer); node._hideTimer = setTimeout(() => { node.style.opacity = "0"; }, duration || 4500);
+    }
+
+    function applyRandomEvent(payload, announce) {
+        if (!payload || !EVENT_NAMES.includes(payload.event)) return;
+        activeEvent = payload;
+        const now = Date.now();
+        const until = Number(payload.until) || (now + EVENT_DURATION);
+        if (payload.event === "colorSwap") {
+            __duelPalette = __duelModifiers.monochrome ? GREYS.slice() : (__duelModifiers.limitedPalette ? PRIMARY.slice() : (Array.isArray(payload.palette) && payload.palette.length ? payload.palette.slice(0, 5) : PRIMARY.slice()));
+            applyRoundPalette(__duelPalette);
+            if (!__duelPalette.map(c => c.toLowerCase()).includes(String(currentColor).toLowerCase())) selectColor(__duelPalette[0], false);
+            setToastBanner("🎨 Color Swap!", "New shared palette: choose from the updated colors", 4500);
+        } else if (payload.event === "brushRoulette") {
+            const brush = BRUSH_ROULETTE.includes(payload.brush) ? payload.brush : "pen";
+            originalBrushKind = currentBrushKind; forcedBrushUntil = until;
+            setBrushKind(brush);
+            setToastBanner("🖌️ Brush Roulette!", "Your brush is now " + brush + "", 4500);
+        } else if (payload.event === "shapeAttack") {
+            setToastBanner("🔺 Shape Attack!", "Add this shape to your drawing: " + String(payload.shape || "circle"), 6500);
+        } else if (payload.event === "colorLock") {
+            colorLockUntil = until;
+            const locked = String(payload.color || currentColor);
+            if (locked) selectColor(locked, true);
+            setToastBanner("🔒 Color Lock!", "You must keep using " + locked + " for a short time", 4500);
+        } else if (payload.event === "silentRound") {
+            silentUntil = until;
+            setToastBanner("🤫 Silent Round!", "Reactions are paused temporarily", 4500);
+        } else if (payload.event === "last60") {
+            setToastBanner("⏱️ Final 60 seconds!", "Make your finishing touches!", 6000);
+        } else if (payload.event === "mysteryChallenge") {
+            setToastBanner("✨ Mystery Challenge!", String(payload.challenge || pick(MYSTERY_TASKS)), 7000);
+        }
+        if (announce) __duelSound("notify");
+        clearTimeout(eventExpiryTimer);
+        eventExpiryTimer = setTimeout(() => {
+            if (activeEvent && activeEvent.event === payload.event && activeEvent.eventId === payload.eventId) {
+                if (payload.event === "brushRoulette" && originalBrushKind) setBrushKind(originalBrushKind);
+                originalBrushKind = null; forcedBrushUntil = 0; colorLockUntil = 0; silentUntil = 0; activeEvent = null;
+            }
+        }, Math.max(500, until - now));
+    }
+
+    function hostTriggerRandomEvent() {
+        if (!isHost() || !eventsEnabled || compPhase !== "running" || !collabChannel) return;
+        const remaining = Math.ceil((compEndAt - Date.now()) / 1000);
+        if (remaining <= 60 && !last60Sent) {
+            last60Sent = true;
+            const p = { peerId:collabSelfKey, id:compId, event:"last60", eventId:++eventSeq, until:Date.now()+6500 };
+            safeSend("duel-random-event", p); applyRandomEvent(p, true);
+        }
+        if (remaining <= 0 || Date.now() < nextEventAt) return;
+        let available = EVENT_NAMES.filter(e => e !== "last60");
+        if (__duelModifiers.dotArt || __duelModifiers.oneBrush) available = available.filter(e => e !== "brushRoulette");
+        if (__duelModifiers.monochrome || __duelModifiers.limitedPalette) available = available.filter(e => e !== "colorSwap");
+        if (!available.length) return;
+        const event = pick(available);
+        const payload = { peerId:collabSelfKey, id:compId, event, eventId:++eventSeq, until:Date.now()+EVENT_DURATION };
+        if (event === "colorSwap") payload.palette = Math.random() < .5 ? PRIMARY.slice() : ["#7c3aed", "#f97316", "#14b8a6", "#ec4899"];
+        if (event === "brushRoulette") payload.brush = pick(BRUSH_ROULETTE);
+        if (event === "shapeAttack") payload.shape = pick(["circle", "triangle", "star", "heart", "rectangle"]);
+        if (event === "colorLock") payload.color = String(currentColor || PRIMARY[0]);
+        if (event === "mysteryChallenge") payload.challenge = pick(MYSTERY_TASKS);
+        safeSend("duel-random-event", payload); applyRandomEvent(payload, true);
+        nextEventAt = Date.now() + (45000 + Math.floor(Math.random() * 45000));
+    }
+    function startEventTicker() {
+        clearInterval(eventTicker); last60Sent = false; activeEvent = null;
+        nextEventAt = Date.now() + 45000 + Math.floor(Math.random() * 30000);
+        if (eventsEnabled && isHost()) eventTicker = setInterval(hostTriggerRandomEvent, 500);
+    }
+    function stopEventTicker() {
+        clearInterval(eventTicker); eventTicker = 0; clearTimeout(eventExpiryTimer);
+        activeEvent = null; colorLockUntil = 0; silentUntil = 0; forcedBrushUntil = 0;
+        if (originalBrushKind) { try { setBrushKind(originalBrushKind); } catch (_) {} }
+        originalBrushKind = null;
+        $("duel-live-event-banner")?.remove();
+        restoreRoundPalette();
+    }
+
+    // Evolution category: reveal its second task exactly halfway through the authoritative timer.
+    let evolutionSent = false;
+    function hostEvolutionTick() {
+        if (!isHost() || mode !== "evolution" || compPhase !== "running" || evolutionSent) return;
+        const elapsed = Date.now() - (compEndAt - compDurationMs);
+        if (elapsed >= compDurationMs / 2) {
+            evolutionSent = true;
+            const p = { peerId:collabSelfKey, id:compId, task:evolutionTask || pick(EVOLUTION_TASKS), at:Date.now() };
+            safeSend("duel-evolution", p);
+            setToastBanner("🧬 Evolution!", p.task, 8000);
+        }
+    }
+
+    if (typeof extraHandlers === "function") {
+        const previous = extraHandlers;
+        extraHandlers = function (channel) {
+            previous.apply(this, arguments);
+            if (!channel || channel.__duelEvolutionBound) return;
+            channel.__duelEvolutionBound = true;
+            channel.on("broadcast", { event:"duel-evolution" }, ({payload}) => {
+                if (!payload || payload.peerId === collabSelfKey || payload.id !== compId) return;
+                evolutionSent = true;
+                setToastBanner("🧬 Evolution!", String(payload.task || "New requirement"), 8000);
+            });
+        };
+    }
+
+    // Enforce actual tool restrictions, not just UI visibility.
+    if (typeof setBrushKind === "function") {
+        const previous = setBrushKind;
+        setBrushKind = window.setBrushKind = function (kind) {
+            if (compPhase === "running" && __duelModifiers.dotArt && kind !== "dotted") { showToast("Dot Art: dotted brush only"); return; }
+            if (compPhase === "running" && forcedBrushUntil > Date.now() && activeEvent?.event === "brushRoulette" && kind !== activeEvent.brush) { showToast("Brush Roulette is active"); return; }
+            return previous.apply(this, arguments);
+        };
+    }
+    if (typeof setBrushSize === "function") {
+        const previous = setBrushSize;
+        setBrushSize = window.setBrushSize = function (size) {
+            if (compPhase === "running" && __duelModifiers.dotArt) { return previous.call(this, ROUND_BRUSH_SIZE); }
+            return previous.apply(this, arguments);
+        };
+    }
+    if (typeof selectColor === "function") {
+        const previous = selectColor;
+        selectColor = window.selectColor = function (color) {
+            if (compPhase === "running" && colorLockUntil > Date.now() && activeEvent?.event === "colorLock" && String(color).toLowerCase() !== String(activeEvent.color).toLowerCase()) {
+                showToast("Color Lock is active"); return;
+            }
+            if (compPhase === "running" && __duelModifiers.monochrome && !GREYS.includes(String(color).toLowerCase())) { showToast("Monochrome: use black, grey or white"); return; }
+            if (compPhase === "running" && __duelModifiers.limitedPalette && !PRIMARY.includes(String(color).toLowerCase())) { showToast("Limited Palette: primary colors only"); return; }
+            if (compPhase === "running" && activeEvent?.event === "colorSwap" && Date.now() < Number(activeEvent.until) && !__duelPalette.map(c => c.toLowerCase()).includes(String(color).toLowerCase())) { showToast("Choose from the new event palette"); return; }
+            return previous.apply(this, arguments);
+        };
+    }
+    if (typeof setTool === "function") {
+        const previous = setTool;
+        setTool = window.setTool = function (tool) {
+            if (compPhase === "running" && __duelModifiers.dotArt && tool !== "brush") { showToast("Dot Art: only the round brush is available"); return; }
+            return previous.apply(this, arguments);
+        };
+    }
+
+    function applyStartRules() {
+        const wasDot = !!__duelModifiers.dotArt;
+        if (__duelModifiers.monochrome) {
+            __duelPalette = GREYS.slice(); applyRoundPalette(__duelPalette);
+            if (!GREYS.includes(String(currentColor).toLowerCase())) selectColor(GREYS[0], false);
+        } else if (__duelModifiers.limitedPalette) {
+            __duelPalette = PRIMARY.slice(); applyRoundPalette(__duelPalette);
+            if (!PRIMARY.includes(String(currentColor).toLowerCase())) selectColor(PRIMARY[0], false);
+        }
+        if (wasDot) {
+            originalBrushKind = currentBrushKind;
+            originalBrushSize = currentSize;
+            setTool("brush"); setBrushKind("dotted"); setBrushSize(ROUND_BRUSH_SIZE);
+            const sizeControls = document.querySelectorAll('#brush-size, #brush-size-slider, #brush-size-input, .brush-size-control, [data-setting="brush-size"], .size-btn, #brush-kind-select');
+            sizeControls.forEach(el => { el.disabled = true; el.style.opacity = ".45"; el.title = "Fixed at 8 px during Dot Art"; });
+        }
+        __duelSyncDuration();
+    }
+    if (typeof compBeginLocal === "function") {
+        const previous = compBeginLocal;
+        compBeginLocal = function () {
+            evolutionSent = false;
+            applyStartRules();
+            const result = previous.apply(this, arguments);
+            if (compPhase === "countdown" || compPhase === "running") {
+                if (eventsEnabled && isHost()) startEventTicker();
+                if (mode === "evolution" && isHost()) {
+                    clearInterval(window.__duelEvolutionTicker);
+                    window.__duelEvolutionTicker = setInterval(hostEvolutionTick, 400);
+                }
+            }
+            return result;
+        };
+    }
+    if (typeof compEnd === "function") {
+        const previous = compEnd;
+        compEnd = window.compEnd = function () {
+            stopEventTicker(); clearInterval(window.__duelEvolutionTicker); window.__duelEvolutionTicker = 0;
+            return previous.apply(this, arguments);
+        };
+    }
+
+    // Silent Round disables reactions for both artists while the synchronized event is active.
+    if (typeof __duelSendReaction === "function") {
+        const previousReaction = __duelSendReaction;
+        __duelSendReaction = window.duelSendReaction = function (emoji) {
+            if (compPhase === "running" && silentUntil > Date.now()) {
+                showToast("Silent Round: reactions are temporarily disabled");
+                return;
+            }
+            return previousReaction.apply(this, arguments);
+        };
+    }
+
+    function restoreDotArtControls() {
+        document.querySelectorAll('#brush-size-slider, #brush-kind-select, .size-btn').forEach(el => {
+            el.disabled = false;
+            el.style.opacity = "";
+            if (el.title === "Fixed at 8 px during Dot Art") el.title = "";
+        });
+    }
+
+    // Keep Dot Art size locked even if a size slider is manipulated directly.
+    document.addEventListener("input", event => {
+        if (compPhase !== "running" || !__duelModifiers.dotArt) return;
+        if (event.target && /brush-size/i.test((event.target.id || "") + " " + (event.target.className || ""))) {
+            event.target.value = String(ROUND_BRUSH_SIZE); setBrushSize(ROUND_BRUSH_SIZE);
+        }
+    }, true);
+
+    // Hide any opponent palette/current-color indicators during Hidden Colors.
+    // The local artist's own palette remains usable; actual strokes remain visible.
+    function syncHiddenColors() {
+        const active = (compPhase === "countdown" || compPhase === "running") && !!__duelModifiers.hiddenColors;
+        document.documentElement.classList.toggle("duel-hidden-opponent-colors", active);
+        let style = $("duel-hidden-colors-style");
+        if (!style) {
+            style = document.createElement("style"); style.id = "duel-hidden-colors-style";
+            style.textContent = `.duel-hidden-opponent-colors .duel-opponent-palette,.duel-hidden-opponent-colors .opponent-palette,.duel-hidden-opponent-colors [data-opponent-palette],.duel-hidden-opponent-colors [data-peer-color-preview]{display:none!important}`;
+            document.head.appendChild(style);
+        }
+    }
+    if (typeof renderComp === "function") {
+        const previous = renderComp;
+        renderComp = function () { const result = previous.apply(this, arguments); syncHiddenColors(); return result; };
+        window.renderComp = renderComp;
+    }
+    if (typeof setPhase === "function") {
+        const previous = setPhase;
+        setPhase = window.setPhase = function (phase) {
+            const result = previous.apply(this, arguments);
+            if (phase === "idle" || phase === "ending") { stopEventTicker(); restoreDotArtControls(); restoreRoundPalette(); }
+            syncHiddenColors();
+            return result;
+        };
+    }
+
+    // Dot Art and palette state are applied after a received config, too.
+    const oldApplyConfig = applyConfig;
+    applyConfig = function (cfg) { oldApplyConfig(cfg); if (compPhase === "running") applyStartRules(); syncHiddenColors(); };
+
+    // Random event state is host-authored and all players receive the same event id and expiry.
+    // Existing `tick()` is called frequently, so wrap it rather than creating another permanent loop.
+    if (typeof tick === "function") {
+        const previous = tick;
+        tick = function () {
+            const result = previous.apply(this, arguments);
+            if (compPhase === "running") {
+                hostTriggerRandomEvent();
+                hostEvolutionTick();
+            }
+            return result;
+        };
+    }
+
+    // Include category settings in the host's start packets; this wrapper is installed after existing send wrappers.
+    const previousSendFinal = collabSend;
+    collabSend = function (event, payload) {
+        if (payload && (event === "comp-invite" || event === "comp-go")) payload.duelConfig = getConfig();
+        return previousSendFinal.apply(this, arguments);
+    };
+
+    window.__duelGetConfig = getConfig;
+    window.__duelApplyConfig = applyConfig;
+    window.__duelApplyRandomEvent = applyRandomEvent;
+})();
+
 })();
 /* ARTCHER_PATCH_V5_END */
 
@@ -18059,7 +18871,7 @@ if (KNOWN.some(k => here.has(k))) handle(location.href, { boot: true });
     var $ = function (id) { return document.getElementById(id); };
     var KEY_MODE = "fw_render_mode_v1";
     var KEY_FPS = "fw_lag_alert_v1";
-    var NEXT_AT = 0.85;          // one-by-one: start the next drawing at 85% of the current one
+    var NEXT_AT = 0.50;          // one-by-one: start the next drawing at 85% of the current one
     var BASE_SPEED = 1.25;       // animateStrokes multiplier at 1.0x
     var KEY_SPEED = "fw_anim_speed_v1";
     var SPEED_MIN = 0.5, SPEED_MAX = 3, SPEED_STEP = 0.1;
@@ -18480,3 +19292,216 @@ if (KNOWN.some(k => here.has(k))) handle(location.href, { boot: true });
     }
 })();
 /* __ARTCHER_RENDER_STYLE_V2_END__ */
+
+/* ARTCHER_DUEL_FIX_V2_START
+   1. Opponent half keeps its real colors (grayscale only with Hidden Colors) + live "color in use" chip
+   2. Monochrome / Limited Palette enforced identically on host AND guest (re-synced continuously)
+   3. Limited Palette = 5 random colors shared by both artists
+   4. Host "Waiting for teammate" overlay with Cancel invitation
+   5. Dot Art = dotted brush, fixed 8 px, enforced before every stroke
+====================================================================== */
+(function duelFixV2() {
+    if (window.__duelFixV2) return;
+    window.__duelFixV2 = true;
+
+    const GREYS = ["#111111", "#555555", "#888888", "#bbbbbb", "#ffffff"];
+    const POOL = ["#e11d48", "#f97316", "#f5d426", "#84cc16", "#16a34a", "#0d9488", "#0891b2", "#2563eb", "#6d28d9", "#c026d3", "#db2777", "#7c2d12", "#111111", "#94a3b8"];
+    const DOT_SIZE = 8;
+    const INVITE_SECONDS = 45;
+    const $ = id => document.getElementById(id);
+    const lc = c => String(c || "").toLowerCase();
+    const isActive = () => compPhase === "countdown" || compPhase === "running";
+
+    /* ---------- styles ---------- */
+    if (!$("duel-fix-v2-style")) {
+        const st = document.createElement("style");
+        st.id = "duel-fix-v2-style";
+        st.textContent = `
+        .cz.theirs{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:repeating-linear-gradient(135deg,rgba(100,116,139,.07) 0 8px,rgba(100,116,139,0) 8px 16px)!important}
+        .duel-hidden-opponent-colors .cz.theirs{backdrop-filter:grayscale(1) blur(3px)!important;-webkit-backdrop-filter:grayscale(1) blur(3px)!important;background:rgba(100,116,139,.18)!important}
+        .duel-opp-chip{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:14px;background:rgba(15,23,42,.88);color:#fff;font:700 11px/1 system-ui,sans-serif;white-space:nowrap;pointer-events:none}
+        .duel-opp-chip i{width:13px;height:13px;border-radius:50%;border:2px solid #fff;display:inline-block;background:#94a3b8}
+        .cz.mine .duel-opp-chip,.duel-opp-chip[hidden]{display:none}
+        .duel-palette-locked #saved-colors-bar{display:none!important}
+        #duel-invite-wait{position:fixed;inset:0;z-index:1100;display:grid;place-items:center;padding:16px;background:rgba(15,23,42,.55);backdrop-filter:blur(3px)}
+        #duel-invite-wait[hidden]{display:none}
+        #duel-invite-wait .dwb-box{width:min(380px,100%);border-radius:12px;padding:22px 20px;background:var(--surface,#fff);color:var(--ink,#0f172a);border:1px solid #e2e8f0;box-shadow:0 16px 40px rgba(15,23,42,.2);display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+        #duel-invite-wait h3{margin:0;font-weight:800;font-size:17px}
+        #duel-invite-wait p{margin:0;font-size:13px;line-height:1.5;color:var(--muted,#64748b)}
+        #duel-invite-wait .dwb-spin{width:34px;height:34px;border-radius:50%;border:4px solid var(--accent-soft,#dbeafe);border-top-color:var(--accent,#1d4ed8);animation:dwbSpin .9s linear infinite}
+        #duel-invite-wait .dwb-time{font:800 13px "JetBrains Mono",monospace;color:var(--accent,#1d4ed8)}
+        #duel-invite-wait .cp-btn{width:100%;margin-top:4px}
+        @keyframes dwbSpin{to{transform:rotate(360deg)}}`;
+        document.head.appendChild(st);
+    }
+
+    /* ---------- round palette (same on both clients) ---------- */
+    function shuffled(arr, rnd) {
+        const a = arr.slice();
+        for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+        return a;
+    }
+    function seededRnd(seed) {
+        let h = 1779033703 ^ String(seed).length;
+        for (let i = 0; i < String(seed).length; i++) { h = Math.imul(h ^ String(seed).charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+        let a = h >>> 0;
+        return function () { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    }
+    const randomFive = () => shuffled(POOL, Math.random).slice(0, 5);
+    function roundPalette() {
+        if (__duelModifiers.monochrome) return GREYS.slice();
+        if (__duelModifiers.limitedPalette) {
+            const c = __duelModifiers.limitedColors;
+            if (Array.isArray(c) && c.length === 5 && c.every(x => /^#[0-9a-f]{6}$/i.test(x))) return c.map(lc);
+            return shuffled(POOL, seededRnd(compId || "duel")).slice(0, 5); // same result on both devices
+        }
+        return [];
+    }
+
+    // The host rolls a fresh 5-color palette for every invitation; it travels inside the modifiers.
+    if (typeof beginInviteAsHost === "function") {
+        const prev = beginInviteAsHost;
+        beginInviteAsHost = function () {
+            if (collabIsHost) __duelModifiers.limitedColors = randomFive();
+            return prev.apply(this, arguments);
+        };
+    }
+
+    // Round colors bypass the old primary-only check.
+    if (typeof selectColor === "function") {
+        const prev = selectColor;
+        selectColor = window.selectColor = function (color) {
+            if (compPhase === "running" && __duelModifiers.limitedPalette) {
+                if (!roundPalette().includes(lc(color))) { showToast("Limited Palette: choose one of the 5 round colors"); return; }
+                const flag = __duelModifiers.limitedPalette;
+                __duelModifiers.limitedPalette = false;
+                try { return prev.apply(this, arguments); } finally { __duelModifiers.limitedPalette = flag; }
+            }
+            return prev.apply(this, arguments);
+        };
+    }
+
+    let swatchesTouched = false;
+    function lockSwatches(colors) {
+        const sw = Array.from(document.querySelectorAll("#swatch-list .swatch"));
+        sw.forEach((el, i) => {
+            if (i >= colors.length) { el.hidden = true; return; }
+            const c = colors[i];
+            el.hidden = false; el.dataset.color = c; el.style.backgroundColor = c;
+            el.setAttribute("aria-label", "Round color " + c);
+            el.onclick = () => selectColor(c, false);
+            el.classList.toggle("active", lc(currentColor) === c);
+        });
+        const pad = $("color-pad-btn");
+        if (pad) { pad.disabled = true; pad.style.opacity = ".45"; pad.title = "Custom colors are disabled for this round"; }
+        swatchesTouched = true;
+    }
+    function unlockSwatches() {
+        if (!swatchesTouched) return;
+        swatchesTouched = false;
+        if (typeof COLORS !== "undefined") {
+            Array.from(document.querySelectorAll("#swatch-list .swatch")).forEach((el, i) => {
+                if (!COLORS[i]) return;
+                el.hidden = false; el.dataset.color = COLORS[i]; el.style.backgroundColor = COLORS[i];
+                el.setAttribute("aria-label", "Color " + COLORS[i]);
+                el.onclick = () => selectColor(COLORS[i], false);
+            });
+        }
+        const pad = $("color-pad-btn");
+        if (pad) { pad.disabled = false; pad.style.opacity = ""; pad.title = ""; }
+        document.querySelectorAll(".saved-swatch").forEach(el => { el.disabled = false; el.style.opacity = ""; });
+    }
+
+    function enforceDot() {
+        if (!__duelModifiers.dotArt) return;
+        if (currentTool !== "brush") setTool("brush");
+        if (currentBrushKind !== "dotted") setBrushKind("dotted");
+        if (currentSize !== DOT_SIZE) setBrushSize(DOT_SIZE);
+        document.querySelectorAll("#brush-size-slider, #brush-kind-select, .size-btn").forEach(el => { el.disabled = true; el.style.opacity = ".45"; el.title = "Fixed during Dot Art"; });
+    }
+
+    function syncRules() {
+        const pal = roundPalette();
+        document.documentElement.classList.toggle("duel-palette-locked", isActive() && pal.length > 0);
+        if (!isActive()) { unlockSwatches(); return; }
+        if (pal.length) {
+            __duelPalette = pal.slice();
+            lockSwatches(pal);
+            if (!pal.includes(lc(currentColor))) selectColor(pal[0], false);
+        }
+        enforceDot();
+    }
+    // Re-check right before every stroke so neither player can start with a wrong color/brush.
+    document.addEventListener("pointerdown", () => { if (compPhase === "running") syncRules(); }, true);
+
+    if (typeof compBeginLocal === "function") {
+        const prev = compBeginLocal;
+        compBeginLocal = function () { const r = prev.apply(this, arguments); syncRules(); return r; };
+    }
+    if (typeof setPhase === "function") {
+        const prev = setPhase;
+        setPhase = window.setPhase = function () { const r = prev.apply(this, arguments); syncRules(); return r; };
+    }
+
+    /* ---------- opponent live color chip ---------- */
+    function paintOpponentColor() {
+        const zones = $("comp-zones");
+        if (!zones) return;
+        zones.querySelectorAll(".cz").forEach(z => {
+            if (!z.querySelector(".duel-opp-chip")) {
+                const chip = document.createElement("span");
+                chip.className = "duel-opp-chip"; chip.hidden = true;
+                chip.innerHTML = "<i></i><span></span>";
+                z.appendChild(chip);
+            }
+        });
+        const chip = zones.querySelector(".cz.theirs .duel-opp-chip");
+        zones.querySelectorAll(".cz.mine .duel-opp-chip").forEach(c => { c.hidden = true; });
+        if (!chip) return;
+        if (compPhase !== "running" || __duelModifiers.hiddenColors || !compZone) { chip.hidden = true; return; }
+        let color = "";
+        try {
+            const lyr = layers.find(l => l.id === collabSharedLayerId && l.type === "draw");
+            if (lyr) for (let i = lyr.strokes.length - 1; i >= 0; i--) {
+                const s = lyr.strokes[i];
+                if (s && !s.er && s.c && strokeZone(s) !== compZone) { color = s.c; break; }
+            }
+        } catch (_) {}
+        chip.hidden = false;
+        chip.firstChild.style.background = color || "#94a3b8";
+        chip.lastChild.textContent = color ? "Using " + color.toUpperCase() : "No color yet";
+    }
+
+    /* ---------- host: cancel invitation overlay ---------- */
+    let seenInviteId = "", inviteSince = 0;
+    function cancelInvitation() {
+        if (compPhase !== "invited" || !collabIsHost) return;
+        try { collabSend("comp-abort", { peerId: collabSelfKey, id: compId }); } catch (_) {}
+        compEnd("Invitation cancelled");
+        paintInviteWait();
+    }
+    window.duelCancelInvitation = cancelInvitation;
+    function paintInviteWait() {
+        let box = $("duel-invite-wait");
+        const show = compPhase === "invited" && !!collabIsHost && !!compId;
+        if (!show) { if (box) box.hidden = true; seenInviteId = ""; return; }
+        if (!box) {
+            box = document.createElement("div");
+            box.id = "duel-invite-wait"; box.hidden = true;
+            box.innerHTML = '<div class="dwb-box" role="dialog" aria-modal="true"><div class="dwb-spin"></div><h3>Invitation sent</h3><p id="dwb-text"></p><div class="dwb-time" id="dwb-time"></div><button type="button" class="cp-btn danger" id="dwb-cancel">Cancel invitation</button></div>';
+            document.body.appendChild(box);
+            $("dwb-cancel").onclick = cancelInvitation;
+        }
+        if (seenInviteId !== compId) { seenInviteId = compId; inviteSince = Date.now(); }
+        let who = "your teammate";
+        try { const n = compNames(); if (n && n.R) who = n.R; } catch (_) {}
+        $("dwb-text").textContent = "Waiting for " + who + " to accept the " + compDurationMinutes + "-minute duel…";
+        const left = Math.max(0, INVITE_SECONDS - Math.floor((Date.now() - inviteSince) / 1000));
+        $("dwb-time").textContent = "Expires in " + left + "s";
+        box.hidden = false;
+    }
+
+    setInterval(() => { try { paintInviteWait(); paintOpponentColor(); if (isActive()) syncRules(); } catch (e) { console.warn("duel fix v2", e); } }, 350);
+})();
+/* ARTCHER_DUEL_FIX_V2_END */
+
