@@ -5124,7 +5124,7 @@ Object.assign(window, { startCollaboration, startCollabRoom, leaveCollaboration,
                         }
                         
                         const WALL_VERSION = "v1.0";
-                        const WALL_SHARE_URL = "https://btledorg.github.io/site/events/freedomwall.html";
+                        const WALL_SHARE_URL = "https://archerstudioapp.github.io/web/event/freedomwall.html";
                         function currentWallShareUrl() {
                             return curEvent ? buildEventInviteUrl(curEvent.code) : WALL_SHARE_URL;
                         }
