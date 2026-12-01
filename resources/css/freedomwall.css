@@ -401,10 +401,27 @@ body.focus-mode #view-draw .sheet[data-active-pane="post"] .focus-quick-post { d
 .collab-layout-option strong { color: var(--ink); font-size: 12px; }
 .collab-layout-option small, .collab-layout-note { color: var(--muted); font-size: 11px; line-height: 1.4; }
 .collab-layout-note { margin: 7px 0 0; }
+.collab-view-option { display: grid; gap: 7px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.collab-view-option label { color: var(--ink); font-size: 12px; font-weight: 700; }
+.collab-view-option select { width: 100%; min-width: 0; height: 36px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+.collab-view-option small { color: var(--muted); font-size: 11px; line-height: 1.4; }
 .collab-opponent-preview { position: absolute; z-index: 20; top: 10px; right: 10px; width: clamp(88px, 24%, 142px); padding: 5px; border: 1px solid rgba(148,163,184,.8); border-radius: 11px; background: rgba(255,255,255,.94); box-shadow: 0 5px 18px rgba(15,23,42,.2); pointer-events: none; }
 .collab-opponent-preview[hidden] { display: none; }
 .collab-opponent-preview-label { display: block; overflow: hidden; margin: 0 0 4px; color: #334155; font: 700 10px/1.2 system-ui,sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 .collab-opponent-preview canvas { display: block; width: 100%; aspect-ratio: 1; background: #fff; border: 1px solid #e2e8f0; border-radius: 7px; }
+.collab-opponent-preview.is-review-comparison { pointer-events: auto; cursor: zoom-in; }
+.collab-opponent-preview.is-review-comparison::after { position: absolute; right: 8px; bottom: 8px; left: 8px; padding: 4px 5px; border-radius: 5px; background: rgba(15,23,42,.78); color: #fff; content: "View both canvases"; font: 700 9px/1.2 system-ui,sans-serif; text-align: center; }
+.collab-opponent-preview.is-review-comparison:focus-visible { outline: 3px solid var(--accent,#2563eb); outline-offset: 3px; }
+#duel-canvas-compare { position: fixed; inset: 0; z-index: 100200; display: grid; place-items: center; box-sizing: border-box; padding: clamp(10px,3vw,28px); background: rgba(15,23,42,.78); }
+.duel-canvas-compare-panel { display: grid; gap: 14px; box-sizing: border-box; width: min(1120px,100%); max-height: 100%; overflow: auto; padding: clamp(14px,2.4vw,24px); border: 1px solid #e2e8f0; border-radius: 18px; background: #fff; box-shadow: 0 24px 70px rgba(0,0,0,.32); }
+.duel-canvas-compare-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.duel-canvas-compare-header h2 { margin: 0; color: #0f172a; font-size: 17px; }
+.duel-canvas-compare-close { min-height: 38px; padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: #0f172a; font: inherit; font-weight: 700; cursor: pointer; }
+.duel-canvas-compare-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.duel-canvas-compare-item { display: grid; align-content: start; gap: 7px; min-width: 0; margin: 0; }
+.duel-canvas-compare-item figcaption { overflow: hidden; color: #334155; font-size: 12px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.duel-canvas-compare-item canvas { display: block; width: 100%; height: auto; aspect-ratio: 1; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+@media(max-width:640px) { .duel-canvas-compare-grid { grid-template-columns: minmax(0,1fr); } .duel-canvas-compare-panel { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); } }
 .collab-invite { display: flex; gap: 6px; }
 .collab-invite input { flex: 1; min-width: 0; height: 34px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; color: var(--ink); font: 11px 'JetBrains Mono', monospace; }
 .collab-qr-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--soft); text-align: center; }
@@ -2308,3 +2325,102 @@ TEAM ROOM CODE AND RENDERING CONTROLS
 .rs-slider input{flex:1;min-width:0;accent-color:var(--accent,#1d4ed8);cursor:pointer}
 .rs-slider input:disabled{opacity:.4;cursor:not-allowed}
 .rs-slider b{min-width:38px;text-align:right;font:700 12px/1 'JetBrains Mono',ui-monospace,monospace;color:var(--ink,#0f172a)}
+
+@media (min-width: 900px) {
+    #view-draw .studio-wrap.collab-view-side-by-side {
+        grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr) var(--panel);
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .canvas-frame {
+        grid-column: 2;
+        grid-row: 1 / span 3;
+        align-self: start;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1 / 1;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .collab-opponent-preview.is-side-by-side {
+        position: relative;
+        inset: auto;
+        grid-column: 3;
+        grid-row: 1 / span 3;
+        align-self: start;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1 / 1;
+        max-width: none;
+        padding: 8px;
+        display: block;
+        border-radius: 14px;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .collab-opponent-preview-label {
+        position: absolute;
+        z-index: 1;
+        top: 12px;
+        left: 12px;
+        max-width: calc(100% - 24px);
+        margin: 0;
+        padding: 3px 6px;
+        border-radius: 6px;
+        background: rgba(255,255,255,.88);
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .collab-opponent-preview canvas {
+        position: absolute;
+        inset: 8px;
+        width: calc(100% - 16px);
+        height: calc(100% - 16px);
+        aspect-ratio: auto;
+        border-radius: 5px;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .studio-bar,
+    #view-draw .studio-wrap.collab-view-side-by-side .draw-hud,
+    #view-draw .studio-wrap.collab-view-side-by-side .sheet {
+        grid-column: 4;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .studio-bar { grid-row: 1; }
+    #view-draw .studio-wrap.collab-view-side-by-side .draw-hud { grid-row: 2; }
+    #view-draw .studio-wrap.collab-view-side-by-side .sheet { grid-row: 3; }
+}
+
+@media (max-width: 899px) {
+    #view-draw .studio-wrap.collab-view-side-by-side {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .studio-bar { order: 1; }
+    #view-draw .studio-wrap.collab-view-side-by-side .tool-dock { order: 2; }
+    #view-draw .studio-wrap.collab-view-side-by-side .canvas-frame { order: 3; }
+    #view-draw .studio-wrap.collab-view-side-by-side .collab-opponent-preview.is-side-by-side {
+        position: relative;
+        inset: auto;
+        order: 4;
+        width: min(100%, var(--cvw));
+        height: auto;
+        aspect-ratio: 1 / 1;
+        max-width: none;
+        padding: 8px;
+        display: block;
+        border-radius: 14px;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .collab-opponent-preview-label {
+        position: absolute;
+        z-index: 1;
+        top: 12px;
+        left: 12px;
+        max-width: calc(100% - 24px);
+        margin: 0;
+        padding: 3px 6px;
+        border-radius: 6px;
+        background: rgba(255,255,255,.88);
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .collab-opponent-preview canvas {
+        position: absolute;
+        inset: 8px;
+        width: calc(100% - 16px);
+        height: calc(100% - 16px);
+        aspect-ratio: auto;
+        border-radius: 5px;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .draw-hud { order: 5; }
+    #view-draw .studio-wrap.collab-view-side-by-side .sheet { order: 6; }
+}

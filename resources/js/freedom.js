@@ -1501,6 +1501,10 @@ function preloadAllFonts() {
         let collabSyncReady = false;
         let collabSharedLayerId = null;
         let collabSideBySideCanvas = false;
+        const COLLAB_VIEW_MODE_STORAGE_KEY = "fw_collab_view_mode_v1";
+        const COLLAB_VIEW_MODES = ["overlay", "side-by-side", "hidden"];
+        const savedCollabViewMode = lsGet(COLLAB_VIEW_MODE_STORAGE_KEY, "overlay");
+        let collabViewMode = COLLAB_VIEW_MODES.includes(savedCollabViewMode) ? savedCollabViewMode : "overlay";
         let collabStrokeSequence = 0;
         let collabCurrentStrokeId = null;
         bindAppState("collabChannel", () => collabChannel, value => { collabChannel = value; });
@@ -1508,6 +1512,10 @@ function preloadAllFonts() {
         bindAppState("collabIsHost", () => collabIsHost, value => { collabIsHost = value; });
         bindAppState("collabSharedLayerId", () => collabSharedLayerId, value => { collabSharedLayerId = value; });
         bindAppState("collabSideBySideCanvas", () => collabSideBySideCanvas, value => { collabSideBySideCanvas = value === true; });
+        function collabShouldIsolateCanvas() {
+            if (window.__compSideBySideActive === true) return window.__compSideBySideCanvas === true;
+            return !!collabChannel && (collabSideBySideCanvas || collabViewMode === "side-by-side");
+        }
         let collabStrokePreviewTimer = null;
         let collabStrokePreviewInFlight = false;
         let collabStrokePreviewQueued = false;
@@ -3080,10 +3088,17 @@ function preloadAllFonts() {
                     const option = document.getElementById("collab-layout-option");
                     const toggle = document.getElementById("collab-side-by-side-toggle");
                     const note = document.getElementById("collab-layout-note");
+                    const viewOption = document.getElementById("collab-view-option");
+                    const viewMode = document.getElementById("collab-view-mode");
                     if (option) option.hidden = !collabChannel;
                     if (toggle) {
                         toggle.checked = collabSideBySideCanvas;
                         toggle.disabled = !collabIsHost || window.__compSideBySideActive === true;
+                    }
+                    if (viewOption) viewOption.hidden = !collabChannel;
+                    if (viewMode) {
+                        viewMode.value = collabViewMode;
+                        viewMode.disabled = !collabChannel || window.__compSideBySideActive === true;
                     }
                     if (note) {
                         note.textContent = collabSideBySideCanvas
@@ -3092,6 +3107,29 @@ function preloadAllFonts() {
                     }
                     scheduleSideBySidePreview();
                 }
+
+                function setCollabPreviewMode(mode) {
+                    if (!collabChannel) {
+                        syncCollabSideBySideUI();
+                        showToast("Join a Team room to change this view.");
+                        return;
+                    }
+                    if (!COLLAB_VIEW_MODES.includes(mode)) {
+                        syncCollabSideBySideUI();
+                        showToast("Choose a valid teammate view.");
+                        return;
+                    }
+                    collabViewMode = mode;
+                    if (!lsSet(COLLAB_VIEW_MODE_STORAGE_KEY, mode)) {
+                        showToast("View changed, but couldn't save your preference on this device.");
+                    }
+                    syncCollabSideBySideUI();
+                    if (collabShouldIsolateCanvas()) collabPreviewCtx.clearRect(0, 0, 500, 500);
+                    else if (collabRemotePreview.length) renderStrokesInstant(collabPreviewCtx, collabRemotePreview, 500, true);
+                    redrawStudio();
+                    updateHistoryUI();
+                }
+                window.setCollabPreviewMode = setCollabPreviewMode;
 
                 function setCollabSideBySideCanvas(enabled) {
                     if (!collabChannel || !collabIsHost) {
@@ -3102,7 +3140,7 @@ function preloadAllFonts() {
                     const next = enabled === true;
                     collabSideBySideCanvas = next;
                     syncCollabSideBySideUI();
-                    if (next && window.__compSideBySideActive !== true) collabPreviewCtx.clearRect(0, 0, 500, 500);
+                    if (collabShouldIsolateCanvas()) collabPreviewCtx.clearRect(0, 0, 500, 500);
                     else if (collabRemotePreview.length) renderStrokesInstant(collabPreviewCtx, collabRemotePreview, 500, true);
                     redrawStudio();
                     collabSend("collab-canvas-layout", { peerId: collabSelfKey, sideBySide: next }).then(delivered => {
@@ -3453,7 +3491,7 @@ function preloadAllFonts() {
                     if (!collabChannel || !payload || payload.peerId === collabSelfKey || !Array.isArray(payload.strokes)) return;
                     collabRemotePreviewGroupId = payload.groupId || null;
                     collabRemotePreview = payload.strokes.slice(0, 100);
-                    if (collabSideBySideCanvas && window.__compSideBySideActive !== true) {
+                    if (collabShouldIsolateCanvas()) {
                         collabPreviewCtx.clearRect(0, 0, 500, 500);
                     } else {
                         renderStrokesInstant(collabPreviewCtx, collabRemotePreview, 500, true);
@@ -3470,8 +3508,16 @@ function preloadAllFonts() {
                         if (!frame) return;
                         let preview = document.getElementById("collab-opponent-preview");
                         const competitionActive = window.__compSideBySideActive === true;
-                        const enabled = collabSideBySideCanvas || competitionActive;
+                        const viewMode = competitionActive ? "overlay" : collabViewMode;
+                        const sideBySide = !!collabChannel && !competitionActive && viewMode === "side-by-side";
+                        const enabled = competitionActive || (!!collabChannel && viewMode !== "hidden");
                         const hiddenColors = competitionActive && !!(window.__duelModifiers && window.__duelModifiers.hiddenColors);
+                        const reviewComparison = competitionActive &&
+                            window.__compSideBySideCanvas === true &&
+                            document.body.classList.contains("duel-review-mode") &&
+                            typeof window.__duelGetReviewCanvases === "function";
+                        const reviewCanvases = reviewComparison ? window.__duelGetReviewCanvases() : null;
+                        const canOpenComparison = !!reviewCanvases;
                         if (!preview && enabled) {
                             preview = document.createElement("div");
                             preview.id = "collab-opponent-preview";
@@ -3485,30 +3531,68 @@ function preloadAllFonts() {
                             preview.append(label, canvas);
                             frame.appendChild(preview);
                         }
+                        const studioWrap = frame.closest(".studio-wrap");
+                        const target = sideBySide && studioWrap ? studioWrap : frame;
+                        if (preview && preview.parentElement !== target) target.appendChild(preview);
+                        if (studioWrap) studioWrap.classList.toggle("collab-view-side-by-side", sideBySide);
+                        if (preview) preview.classList.toggle("is-side-by-side", sideBySide);
                         if (!preview) return;
-                        preview.hidden = !enabled || !collabChannel || hiddenColors;
+                        preview.classList.toggle("is-review-comparison", canOpenComparison);
+                        if (canOpenComparison) {
+                            preview.setAttribute("role", "button");
+                            preview.setAttribute("tabindex", "0");
+                            preview.setAttribute("aria-label", "View both finished canvases side-by-side");
+                            preview.title = "Click to view both finished canvases";
+                            if (!preview.dataset.reviewCompareBound) {
+                                const openComparison = event => {
+                                    if (!preview.classList.contains("is-review-comparison")) return;
+                                    if (event.type === "keydown" && event.key !== "Enter" && event.key !== " ") return;
+                                    if (event.type === "keydown") event.preventDefault();
+                                    if (typeof window.__duelOpenCanvasCompare === "function") window.__duelOpenCanvasCompare();
+                                };
+                                preview.addEventListener("click", openComparison);
+                                preview.addEventListener("keydown", openComparison);
+                                preview.dataset.reviewCompareBound = "true";
+                            }
+                        } else {
+                            preview.removeAttribute("role");
+                            preview.removeAttribute("tabindex");
+                            preview.setAttribute("aria-label", "Teammate's live canvas preview");
+                            preview.removeAttribute("title");
+                        }
+                        preview.hidden = !enabled || hiddenColors || (!collabChannel && !canOpenComparison);
                         if (preview.hidden) return;
                         let state = {};
-                        try { state = collabChannel.presenceState() || {}; } catch (_) { preview.hidden = true; return; }
+                        try { state = collabChannel ? collabChannel.presenceState() || {} : {}; } catch (_) { preview.hidden = !canOpenComparison; }
                         const peer = Object.entries(state).map(([key, values]) => ({
                             key,
                             meta: Array.isArray(values) ? values[0] || {} : values || {}
                         })).find(entry => entry.key !== collabSelfKey);
-                        if (!peer) { preview.hidden = true; return; }
+                        if (!peer && !canOpenComparison) { preview.hidden = true; return; }
                         const label = preview.querySelector(".collab-opponent-preview-label");
-                        if (label) label.textContent = String(peer.meta.name || "Teammate").slice(0, 24);
+                        const reviewArtist = canOpenComparison
+                            ? peer
+                                ? (peer.meta.host === true ? reviewCanvases.host : reviewCanvases.guest)
+                                : (collabIsHost ? reviewCanvases.guest : reviewCanvases.host)
+                            : null;
+                        if (label) label.textContent = String(reviewArtist ? reviewArtist.author : peer.meta.name || "Teammate").slice(0, 24);
                         const canvas = preview.querySelector("canvas");
                         const ctx = canvas && canvas.getContext("2d", { willReadFrequently: true });
                         if (!ctx) return;
-                        const layer = layers.find(item => item.id === collabSharedLayerId && item.type === "draw");
-                        const strokes = layer && Array.isArray(layer.strokes)
-                            ? layer.strokes.filter(stroke => {
-                                const id = String(stroke && (stroke.__collabId || stroke.__collabGroupId) || "");
-                                return id.split(":")[0] === peer.key;
-                            })
-                            : [];
-                        const previewOwner = String(collabRemotePreviewGroupId || "").split(":")[0];
-                        if (previewOwner === peer.key && collabRemotePreview.length) strokes.push(...collabRemotePreview);
+                        let strokes;
+                        if (reviewArtist) {
+                            strokes = reviewArtist.strokes.slice();
+                        } else {
+                            const layer = layers.find(item => item.id === collabSharedLayerId && item.type === "draw");
+                            strokes = layer && Array.isArray(layer.strokes)
+                                ? layer.strokes.filter(stroke => {
+                                    const id = String(stroke && (stroke.__collabId || stroke.__collabGroupId) || "");
+                                    return id.split(":")[0] === peer.key;
+                                })
+                                : [];
+                            const previewOwner = String(collabRemotePreviewGroupId || "").split(":")[0];
+                            if (previewOwner === peer.key && collabRemotePreview.length) strokes.push(...collabRemotePreview);
+                        }
                         ctx.fillStyle = "#ffffff";
                         ctx.fillRect(0, 0, canvas.width, canvas.height);
                         renderStrokesInstant(ctx, strokes, canvas.width, false);
@@ -3720,7 +3804,7 @@ function preloadAllFonts() {
                         if (!payload || collabIsHost || payload.peerId === collabSelfKey) return;
                         collabSideBySideCanvas = payload.sideBySide === true;
                         syncCollabSideBySideUI();
-                        if (collabSideBySideCanvas && window.__compSideBySideActive !== true) collabPreviewCtx.clearRect(0, 0, 500, 500);
+                        if (collabShouldIsolateCanvas()) collabPreviewCtx.clearRect(0, 0, 500, 500);
                         else if (collabRemotePreview.length) renderStrokesInstant(collabPreviewCtx, collabRemotePreview, 500, true);
                         redrawStudio();
                     })
@@ -4719,8 +4803,7 @@ function preloadAllFonts() {
                 }
 
                 function getStudioLayerStrokes(layer, strokeList) {
-                    if (!collabSideBySideCanvas || !collabChannel || window.__compSideBySideActive === true ||
-                        !layer || layer.id !== collabSharedLayerId) return strokeList;
+                    if (!collabShouldIsolateCanvas() || !layer || layer.id !== collabSharedLayerId) return strokeList;
                     return strokeList.filter(stroke => {
                         const owner = collabStrokePeerId(stroke);
                         return owner === collabSelfKey || (!owner && collabIsHost);
@@ -4782,7 +4865,7 @@ function preloadAllFonts() {
                     const baseStrokes = getStudioLayerStrokes(active, active.strokes.slice(0, Math.max(0, active.strokes.length - activeCount)));
                     const key = layers.map(l =>
                         l.id + (l.visible ? "+" : "-") + (l.type === "draw" ? ":" + (l === active ? baseStrokes.length : l.strokes.length) + ":" + (l.opacity ?? 1) : "")
-                    ).join("|") + (collabSideBySideCanvas && window.__compSideBySideActive !== true ? ":" + collabSelfKey : "");
+                    ).join("|") + (collabShouldIsolateCanvas() ? ":" + collabSelfKey : "");
                     
                     if (!liveCache || liveCache.key !== key) {
                         const below = makeLayerCanvas(), above = makeLayerCanvas(), base = makeLayerCanvas();
@@ -5251,7 +5334,7 @@ function preloadAllFonts() {
                     function undoStroke() {
                         if (isPreviewing || strokes.length === 0) return;
                         let undoIndex = strokes.length - 1;
-                        if (collabChannel && collabSideBySideCanvas && window.__compSideBySideActive !== true) {
+                        if (collabShouldIsolateCanvas()) {
                             while (undoIndex >= 0 && collabStrokePeerId(strokes[undoIndex]) !== collabSelfKey) undoIndex--;
                             if (undoIndex < 0) { showToast("Nothing of yours to undo"); return; }
                         }
@@ -5312,14 +5395,14 @@ function preloadAllFonts() {
                             }
                             confirmCriticalAction(
                                 "Clear your canvas?",
-                                collabSideBySideCanvas && window.__compSideBySideActive !== true
+                                collabShouldIsolateCanvas()
                                     ? "This will permanently remove only your drawing; your teammate's canvas will stay unchanged."
                                     : "This will permanently remove the drawing and text currently on your canvas.",
-                                () => clearCanvas(true, collabSideBySideCanvas && window.__compSideBySideActive !== true)
+                                () => clearCanvas(true, collabShouldIsolateCanvas())
                             );
                             return;
                         }
-                        if (localOnly && collabChannel && collabSideBySideCanvas && window.__compSideBySideActive !== true) {
+                        if (localOnly && collabShouldIsolateCanvas()) {
                             const sharedLayer = layers.find(layer => layer.id === collabSharedLayerId && layer.type === "draw");
                             if (sharedLayer) {
                                 const ownStrokes = sharedLayer.strokes.filter(stroke => collabStrokePeerId(stroke) === collabSelfKey);
@@ -5941,6 +6024,47 @@ function preloadAllFonts() {
                         }
                         return { gx: 2, gy: 0 };
                     }
+
+                    function pickAdjacentOpenSlots(existingEntries, preferredLeft) {
+                        const occupied = new Set(existingEntries.map(entry => `${entry.gx},${entry.gy}`));
+                        const reachSet = wallReachSet(existingEntries);
+                        const isOpenPair = (gx, gy) => {
+                            const rightX = gx + 1;
+                            return !isCenterReserved(gx, gy) && !isCenterReserved(rightX, gy) &&
+                                !occupied.has(`${gx},${gy}`) && !occupied.has(`${rightX},${gy}`) &&
+                                reachSet.has(`${gx},${gy}`) && reachSet.has(`${rightX},${gy}`);
+                        };
+
+                        if (preferredLeft && isOpenPair(preferredLeft.gx, preferredLeft.gy)) {
+                            return [preferredLeft, { gx: preferredLeft.gx + 1, gy: preferredLeft.gy }];
+                        }
+                        for (let radius = 2; radius < 60; radius++) {
+                            const candidates = [];
+                            for (let gx = -radius; gx < radius; gx++) {
+                                for (let gy = -radius; gy < radius; gy++) {
+                                    if (isOpenPair(gx, gy)) candidates.push({ gx, gy });
+                                }
+                            }
+                            if (candidates.length) {
+                                const left = candidates[Math.floor(Math.random() * candidates.length)];
+                                return [left, { gx: left.gx + 1, gy: left.gy }];
+                            }
+                        }
+                        return null;
+                    }
+
+                    function pickAdjacentOpenSlot(anchor, existingEntries, ignoredIds = new Set()) {
+                        const occupied = new Set(existingEntries
+                            .filter(entry => !ignoredIds.has(entry.id))
+                            .map(entry => `${entry.gx},${entry.gy}`));
+                        const reachSet = wallReachSet(existingEntries);
+                        for (const dx of [1, -1]) {
+                            const slot = { gx: anchor.gx + dx, gy: anchor.gy };
+                            const key = `${slot.gx},${slot.gy}`;
+                            if (!isCenterReserved(slot.gx, slot.gy) && !occupied.has(key) && reachSet.has(key)) return slot;
+                        }
+                        return null;
+                    }
                     
                     async function hasGoodInternet() {
                         if (!navigator.onLine) return false;
@@ -5993,7 +6117,7 @@ function preloadAllFonts() {
                         };
                     }
 
-                    function buildSideBySidePostStrokes() {
+                    function buildSideBySidePostEntries() {
                         const participants = sideBySideParticipants();
                         const layer = layers.find(item => item.id === collabSharedLayerId && item.type === "draw");
                         if (!participants || !layer || !Array.isArray(layer.strokes)) return null;
@@ -6007,47 +6131,34 @@ function preloadAllFonts() {
                         }
                         if (!sides[0].length && !sides[1].length) return null;
 
-                        const scaleStroke = (stroke, offsetX) => {
+                        const copyStroke = stroke => {
                             const copy = Object.assign({}, stroke);
-                            if (Array.isArray(stroke.p)) {
-                                copy.p = stroke.p.map(point => {
-                                    if (!Array.isArray(point) || point.length < 2) return point;
-                                    const transformed = point.slice();
-                                    transformed[0] = Number(point[0]) * 0.5 + offsetX;
-                                    transformed[1] = Number(point[1]) * 0.5 + 125;
-                                    return transformed;
-                                });
-                            }
-                            if (Number.isFinite(stroke.x)) copy.x = stroke.x * 0.5 + offsetX;
-                            if (Number.isFinite(stroke.y)) copy.y = stroke.y * 0.5 + 125;
-                            if (Number.isFinite(stroke.s)) copy.s = stroke.s * 0.5;
-                            if (Number.isFinite(stroke.f)) copy.f = stroke.f * 0.5;
-                            copy.__pairBounds = { x: offsetX, y: 125, w: 250, h: 250 };
+                            if (Array.isArray(stroke.p)) copy.p = stroke.p.map(point => Array.isArray(point) ? point.slice() : point);
+                            delete copy.__collabId;
+                            delete copy.__collabGroupId;
+                            delete copy.__pairBounds;
                             return copy;
                         };
 
-                        const output = [{ k: "bg", c: "#ffffff" }];
-                        sides.forEach((side, index) => {
-                            const offsetX = index * 250;
-                            output.push({
-                                k: "text",
-                                t: index === 0 ? participants.left.name : participants.right.name,
-                                x: offsetX + 8,
-                                y: 101,
-                                c: "#334155",
-                                f: 22,
-                                fn: "Inter"
-                            });
-                            side.forEach(stroke => output.push(scaleStroke(stroke, offsetX)));
-                        });
-                        output.push({
-                            p: [[250, 125], [250, 375]],
-                            c: "#cbd5e1",
-                            s: 1,
-                            a: 1,
-                            kind: "pen"
-                        });
-                        return { strokes: output, artists: [participants.left.name, participants.right.name] };
+                        const canvases = [participants.left, participants.right].map((artist, index) => ({
+                            author: artist.name,
+                            strokes: [{ k: "bg", c: paperBg }, ...sides[index].map(copyStroke)]
+                        }));
+                        return { canvases };
+                    }
+
+                    function makeWallEntry(author, slot, strokes, topic, event, timestamp) {
+                        return {
+                            id: "fw_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+                            author,
+                            gx: slot.gx,
+                            gy: slot.gy,
+                            strokes,
+                            topic,
+                            teamArt: true,
+                            timestamp,
+                            event
+                        };
                     }
 
                     function submitToWall() {
@@ -6077,47 +6188,66 @@ function preloadAllFonts() {
                         const postingInFocusMode = focusModeActive && !!evCode();
                         const postedKey = postingInFocusMode ? focusPostedKey() : "";
                         const useSideBySide = collabSideBySideCanvas || (compPosting && window.__compSideBySideCanvas === true);
-                        const sideBySidePost = useSideBySide ? buildSideBySidePostStrokes() : null;
+                        const sideBySidePost = useSideBySide ? buildSideBySidePostEntries() : null;
                         if (useSideBySide && !sideBySidePost) {
-                            showToast("Both artists' shared strokes aren't available; posting the current drawing in its normal layout.");
+                            showToast("Both artists' canvases aren't available to post yet. Check the Team connection and try again.");
+                            return;
                         }
-                        const items = sideBySidePost ? sideBySidePost.strokes : getAllFlattenedStrokes(false);
-                        if (items.length && paperBg !== "#ffffff") items.unshift({ k: "bg", c: paperBg });
-                        if (items.length === 0) {
+                        const items = sideBySidePost ? null : getAllFlattenedStrokes(false);
+                        if (items && items.length && paperBg !== "#ffffff") items.unshift({ k: "bg", c: paperBg });
+                        if ((!sideBySidePost && items.length === 0) ||
+                            (sideBySidePost && sideBySidePost.canvases.every(canvas => canvas.strokes.length <= 1))) {
                             showToast("Draw something first before posting.");
                             return;
                         }
                         
                         const cs = window.__chosenSlot; window.__chosenSlot = null;
-                        const slot = (cs && !wallEntries.some(e => e.gx === cs.gx && e.gy === cs.gy)) ? cs : pickRandomOpenSlot(wallEntries);
-                        const rawAuthor = document.getElementById("author-input").value.trim();
-                        const author = document.getElementById("post-anonymous").checked
-                        ? "Anonymous"
-                        : sideBySidePost
-                            ? sideBySidePost.artists.join(" × ")
-                            : rawAuthor || (userProfile && !userProfile.anonymous && userProfile.name ? userProfile.name : "Anonymous");
-                        const entry = {
-                            id: "fw_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
-                            author: author,
-                            gx: slot.gx,
-                            gy: slot.gy,
-                            strokes: items,
-                            
-                            topic: compPosting ? String(compCat || "Team artwork").slice(0, 100) : sideBySidePost ? "Side-by-side team canvas" : "",
-                            teamArt: !!compPosting || !!sideBySidePost,
-                            timestamp: Date.now(),
-                            event: evCode()
-                        };
+                        const anonymous = document.getElementById("post-anonymous").checked;
+                        const rawAuthor = document.getElementById("author-input").value.trim() ||
+                            (userProfile && !userProfile.anonymous && userProfile.name ? userProfile.name : "Anonymous");
+                        const timestamp = Date.now();
+                        const event = evCode();
+                        const topic = compPosting ? String(compCat || "Team artwork").slice(0, 100) :
+                            sideBySidePost ? "Side-by-side canvas" : "";
+                        let newEntries;
+
+                        if (sideBySidePost) {
+                            const slots = pickAdjacentOpenSlots(wallEntries, cs);
+                            if (!slots) {
+                                showToast("Couldn't find two adjacent spaces on the wall. Try again after refreshing.");
+                                return;
+                            }
+                            const pairId = "fwp_" + timestamp + "_" + Math.random().toString(36).slice(2, 8);
+                            const ids = sideBySidePost.canvases.map(() => "fw_" + timestamp + "_" + Math.random().toString(36).slice(2, 8));
+                            newEntries = sideBySidePost.canvases.map((canvas, index) => Object.assign(
+                                makeWallEntry(anonymous ? "Anonymous" : canvas.author, slots[index], canvas.strokes, topic, event, timestamp),
+                                {
+                                    id: ids[index],
+                                    __pairId: pairId,
+                                    __pairIndex: index,
+                                    __pairMateId: ids[1 - index]
+                                }
+                            ));
+                        } else {
+                            const slot = (cs && !wallEntries.some(e => e.gx === cs.gx && e.gy === cs.gy)) ? cs : pickRandomOpenSlot(wallEntries);
+                            newEntries = [Object.assign(
+                                makeWallEntry(anonymous ? "Anonymous" : rawAuthor, slot, items, topic, event, timestamp),
+                                { teamArt: !!compPosting }
+                            )];
+                        }
                         
-                        if (postedKey && !lsSet(postedKey, entry.id)) {
+                        if (postedKey && !lsSet(postedKey, newEntries[0].id)) {
                             showToast("Couldn't save this device's one-post limit. Free up device storage and try again.");
                             return;
                         }
-                        pending.push(entry);
-                        myTileIds.push(entry.id); lsSet(LS_MINE, myTileIds.slice(-50));
+                        const previousPending = pending.slice();
+                        const previousMine = myTileIds.slice();
+                        pending.push(...newEntries);
+                        myTileIds.push(...newEntries.map(entry => entry.id));
+                        lsSet(LS_MINE, myTileIds.slice(-50));
                         if (!lsSet(LS_QUEUE, pending)) {
-                            pending.pop();
-                            myTileIds = myTileIds.filter(id => id !== entry.id);
+                            pending = previousPending;
+                            myTileIds = previousMine;
                             lsSet(LS_MINE, myTileIds.slice(-50));
                             const lockCleared = !postedKey || lsRemove(postedKey);
                             if (!lockCleared) {
@@ -6151,7 +6281,9 @@ function preloadAllFonts() {
                             showToast("Uploading to the wall...");
                             uploadPending(true);
                         } else {
-                            showToast("Saved offline ✓ Will upload when internet is good.");
+                            showToast(sideBySidePost
+                                ? "Both canvases are saved separately and will upload side-by-side when online."
+                                : "Saved offline ✓ Will upload when internet is good.");
                         }
                     }
                     
@@ -6184,6 +6316,7 @@ function preloadAllFonts() {
                         setUploadUI();
                         const total = pending.length;
                         let done = 0, dropped = 0;
+                        let uploadError = null;
                         const snaps = {};
                         
                         try {
@@ -6195,12 +6328,57 @@ function preloadAllFonts() {
                                 }
                                 const snap = snaps[code];
                                 if (snap.ids.has(entry.id)) { removePending(entry.id); done++; continue; }
-                                
-                                if (snap.occupied.some(o => o.gx === entry.gx && o.gy === entry.gy)) {
-                                    const others = pending.filter(p => p.id !== entry.id && (p.event || "") === code);
-                                    const slot = pickRandomOpenSlot(snap.occupied.concat(others));
+
+                                const pairMate = entry.__pairMateId
+                                    ? pending.find(item => item.id === entry.__pairMateId && (item.event || "") === code)
+                                    : null;
+                                const serverMate = entry.__pairMateId
+                                    ? snap.occupied.find(item => item.id === entry.__pairMateId)
+                                    : null;
+                                const otherPending = pending.filter(item =>
+                                    item.id !== entry.id &&
+                                    (!entry.__pairMateId || item.id !== entry.__pairMateId) &&
+                                    (item.event || "") === code
+                                );
+
+                                if (entry.__pairMateId) {
+                                    if (serverMate) {
+                                        const occupied = snap.occupied.concat(otherPending);
+                                        const slot = pickAdjacentOpenSlot(
+                                            serverMate,
+                                            occupied,
+                                            new Set([entry.id, serverMate.id])
+                                        );
+                                        if (!slot) throw new Error("No adjacent wall space is available for the other canvas.");
+                                        entry.gx = slot.gx;
+                                        entry.gy = slot.gy;
+                                        if (!lsSet(LS_QUEUE, pending)) {
+                                            throw new Error("Couldn't save the adjacent wall position on this device.");
+                                        }
+                                    } else {
+                                        if (!pairMate) throw new Error("The paired canvas is missing from this device's upload queue.");
+                                        const left = entry.__pairIndex === 0 ? entry : pairMate;
+                                        const right = entry.__pairIndex === 0 ? pairMate : entry;
+                                        const adjacent = left.gy === right.gy && right.gx === left.gx + 1;
+                                        const pairOccupied = snap.occupied.some(item =>
+                                            (item.gx === left.gx && item.gy === left.gy) ||
+                                            (item.gx === right.gx && item.gy === right.gy)
+                                        );
+                                        if (!adjacent || pairOccupied) {
+                                            const occupied = snap.occupied.concat(otherPending);
+                                            const slots = pickAdjacentOpenSlots(occupied, { gx: left.gx, gy: left.gy });
+                                            if (!slots) throw new Error("No adjacent wall spaces are available for the paired canvases.");
+                                            left.gx = slots[0].gx; left.gy = slots[0].gy;
+                                            right.gx = slots[1].gx; right.gy = slots[1].gy;
+                                        }
+                                        if (!lsSet(LS_QUEUE, pending)) {
+                                            throw new Error("Couldn't save the paired canvas positions on this device.");
+                                        }
+                                    }
+                                } else if (snap.occupied.some(item => item.gx === entry.gx && item.gy === entry.gy)) {
+                                    const slot = pickRandomOpenSlot(snap.occupied.concat(otherPending));
                                     entry.gx = slot.gx; entry.gy = slot.gy;
-                                    lsSet(LS_QUEUE, pending);
+                                    if (!lsSet(LS_QUEUE, pending)) throw new Error("Couldn't save the new wall position on this device.");
                                 }
                                 
                                 const payload = {
@@ -6220,19 +6398,49 @@ function preloadAllFonts() {
                                 } finally { clearTimeout(to); }
                                 
                                 if (json && json.ok) {
-                                    removePending(entry.id);
                                     if (typeof json.gx === "number" && typeof json.gy === "number") { entry.gx = json.gx; entry.gy = json.gy; }
                                     snap.occupied.push(entry);
+                                    snap.ids.add(entry.id);
+                                    removePending(entry.id);
+                                    if (pairMate) {
+                                        const occupied = snap.occupied.concat(pending.filter(item =>
+                                            item.id !== pairMate.id && (item.event || "") === code
+                                        ));
+                                        const slot = pickAdjacentOpenSlot(
+                                            entry,
+                                            occupied,
+                                            new Set([entry.id, pairMate.id])
+                                        );
+                                        if (!slot) throw new Error("The first canvas uploaded, but no adjacent space remains for its partner.");
+                                        pairMate.gx = slot.gx;
+                                        pairMate.gy = slot.gy;
+                                        if (!lsSet(LS_QUEUE, pending)) {
+                                            throw new Error("The first canvas uploaded, but its partner's position couldn't be saved.");
+                                        }
+                                    }
                                     done++;
-                                    broadcastWallEntry(entry);
+                                    const publicEntry = Object.assign({}, entry);
+                                    delete publicEntry.__pairId;
+                                    delete publicEntry.__pairIndex;
+                                    delete publicEntry.__pairMateId;
+                                    broadcastWallEntry(publicEntry);
                                 } else if (json && json.code === "EVENT_ENDED") {
                                     removePending(entry.id);
                                     dropped++;
+                                    const unpostedMate = entry.__pairMateId && pending.find(item =>
+                                        item.id === entry.__pairMateId && (item.event || "") === code
+                                    );
+                                    if (unpostedMate) {
+                                        removePending(unpostedMate.id);
+                                        dropped++;
+                                    }
                                 } else {
                                     throw new Error((json && json.error) || "Upload failed");
                                 }
                             }
-                        } catch (err) {}
+                        } catch (err) {
+                            uploadError = err instanceof Error ? err : new Error(String(err));
+                        }
                         
                         uploading = false;
                         rebuildEntries();
@@ -6240,6 +6448,7 @@ function preloadAllFonts() {
                         
                         if (dropped) showToast(`${dropped} drawing${dropped === 1 ? "" : "s"} couldn't be posted because the event ended.`);
                         else if (done === total) { if (done > 0) showToast(`Uploaded ${done} drawing${done === 1 ? "" : "s"} ✓`); }
+                        else if (uploadError) showToast(`Upload paused after ${done} drawing${done === 1 ? "" : "s"}: ${uploadError.message}`);
                         else showToast(`Uploaded ${done} of ${total}. The rest are still saved here.`);
                         
                         loadWallEntries({ autoPlay: false });
@@ -9133,9 +9342,18 @@ function preloadAllFonts() {
                                                     '<button type="button" class="tm-btn" id="tm-join-btn" onclick="openQRScanner(\'team\')">' + TM_ICONS.scan + '<span>Scan invite</span></button>' +
                                                     '<button type="button" class="tm-btn danger" id="collab-leave-btn" onclick="collabLeaveClick()" hidden>' + TM_ICONS.logout + '<span>Leave</span></button>' +
                                                     '</div>' +
+                                                    '<div class="collab-view-option" id="collab-view-option" hidden>' +
+                                                    '<label for="collab-view-mode">Teammate view</label>' +
+                                                    '<select id="collab-view-mode" onchange="setCollabPreviewMode(this.value)" aria-label="Teammate canvas view">' +
+                                                    '<option value="overlay">Overlay preview</option>' +
+                                                    '<option value="side-by-side">Side-by-side canvases</option>' +
+                                                    '<option value="hidden">Hide preview</option>' +
+                                                    '</select>' +
+                                                    '<small>Side-by-side canvases stack on narrow screens.</small>' +
+                                                    '</div>' +
                                                     '<div class="collab-layout-option" id="collab-layout-option" hidden>' +
                                                     '<label><input type="checkbox" id="collab-side-by-side-toggle" onchange="setCollabSideBySideCanvas(this.checked)" />' +
-                                                    '<span><strong>Side-by-side team canvas</strong><small>Show your teammate\'s drawing in a live preview and post both drawings together, left and right.</small></span></label>' +
+                                                    '<span><strong>Post both drawings side-by-side</strong><small>Combine both artists\' drawings into one editable Team post.</small></span></label>' +
                                                     '<p class="collab-layout-note" id="collab-layout-note" aria-live="polite"></p>' +
                                                     '</div>' +
                                                     '<div id="collab-invite" hidden>' +
@@ -14057,7 +14275,8 @@ window.onHideSwitch = function (sw) {
             
             hook("getCanvasPoint", o => function () {
                 const p = o.apply(this, arguments);
-                if (compPhase !== "running" || !compZone) return p;
+                if (compPhase !== "running" || !compZone ||
+                    (window.__compSideBySideActive === true && window.__compSideBySideCanvas === true)) return p;
                 const r = compRadius();
                 const lo = compZone === "L" ? r : 250 + r;
                 const hi = compZone === "L" ? 250 - r : 500 - r;
@@ -14102,7 +14321,9 @@ window.onHideSwitch = function (sw) {
                 if (!lyr) return;
                 for (let i = lyr.strokes.length - 1; i >= 0; i--) {
                     const st = lyr.strokes[i];
-                    if (strokeZone(st) === compZone) {
+                    if (collabShouldIsolateCanvas()
+                        ? collabStrokePeerId(st) === collabSelfKey
+                        : strokeZone(st) === compZone) {
                         lyr.strokes.splice(i, 1);
                         lyr.redoStack.push(st);
                         if (st.__collabId) collabSend("stroke-remove", { peerId: collabSelfKey, strokeId: st.__collabId });
@@ -14138,7 +14359,8 @@ window.onHideSwitch = function (sw) {
             function paintZones() {
                 const z = $("comp-zones");
                 if (!z) return;
-                z.hidden = !compBlocks();
+                z.hidden = !compBlocks() ||
+                    (window.__compSideBySideActive === true && window.__compSideBySideCanvas === true);
                 if (z.hidden) return;
                 const names = compNames();
                 ["L", "R"].forEach(k => {
@@ -14162,7 +14384,9 @@ window.onHideSwitch = function (sw) {
                     const t = $("cim-topic");
                     if (t) t.textContent = "Topic: \"" + compCat + "\"";
                     const desc = $("cim-desc");
-                    if (desc) desc.textContent = compDurationMinutes + " minutes on a split canvas (you draw on the right half). " +
+                    if (desc) desc.textContent = compDurationMinutes + (window.__compSideBySideCanvas === true
+                        ? " minutes on your own full canvas. "
+                        : " minutes on a split canvas (you draw on the right half). ") +
                         (window.__compSideBySideCanvas === true ? "Both drawings will be posted together side-by-side. " : "") +
                         "When time is up, the finished drawing is posted to the wall by the host as a shared piece.";
                     const accept = $("cim-accept");
@@ -14182,7 +14406,7 @@ window.onHideSwitch = function (sw) {
                 const mm = String(Math.floor(s / 60)).padStart(2, "0"), ss = String(s % 60).padStart(2, "0");
                 h.querySelector(".ch-cat").textContent = compCat;
                 h.querySelector(".ch-time").textContent = compPhase === "ending" ? "Time's up!" : compPaused ? "Paused · " + mm + ":" + ss : mm + ":" + ss;
-                h.querySelector(".ch-side").textContent = compZone === "L" ? "Left half" : "Right half";
+                h.querySelector(".ch-side").textContent = window.__compSideBySideCanvas === true ? "Full canvas" : compZone === "L" ? "Left half" : "Right half";
                 h.classList.toggle("hot", compPhase === "running" && left <= 60000);
             }
             
@@ -14217,7 +14441,9 @@ window.onHideSwitch = function (sw) {
                 const cat = compPreCat;
                 if (typeof window.askConsent === "function") {
                     window.askConsent("Start the competition?",
-                        "Topic: \"" + cat + "\". Both artists get " + compDurationMinutes + " minutes on a split canvas. " +
+                        "Topic: \"" + cat + "\". Both artists get " + compDurationMinutes + (window.__compSideBySideCanvas === true
+                            ? " minutes on their own full canvas. "
+                            : " minutes on a split canvas. ") +
                         (window.__compSideBySideCanvas === true ? "The finished drawings will be posted together side-by-side. " : "") +
                         "The shared canvas is cleared and the finished drawing is posted to the wall automatically.",
                         () => beginInviteAsHost(cat),
@@ -14297,6 +14523,7 @@ window.onHideSwitch = function (sw) {
                     compPauseVotes = { host: false, guest: false };
                     compApply();
                     renderComp();
+                    showToast(paused ? "Duel paused by mutual agreement." : "Duel resumed by mutual agreement.");
                 }
                 function compCheckControl(action) {
                     if (action === "cancel") {
@@ -14323,12 +14550,24 @@ window.onHideSwitch = function (sw) {
                     const votes = action === "cancel" ? compCancelVotes : compPauseVotes;
                     votes[role] = !!approved;
                     if (collabChannel) collabSend("duel-control-vote", { peerId: collabSelfKey, id: compId, action, approved: !!approved });
+                    const complete = action === "cancel"
+                        ? (soloCancel ? !!approved : compCancelVotes.host && compCancelVotes.guest)
+                        : compPauseVotes.host && compPauseVotes.guest;
+                    if (!complete) {
+                        const actionName = action === "cancel" ? "cancellation" : action === "pause" ? "pause" : "resume";
+                        const label = actionName.charAt(0).toUpperCase() + actionName.slice(1);
+                        showToast(approved
+                            ? `${label} request sent. Waiting for your teammate's agreement.`
+                            : `${label} request withdrawn.`);
+                    }
                     compCheckControl(action);
                     renderComp();
                 }
                 function compReceiveControlVote(payload) {
                     if (!collabChannel || !payload || payload.peerId === collabSelfKey || payload.id !== compId) return;
                     const role = collabIsHost ? "guest" : "host";
+                    const votes = payload.action === "cancel" ? compCancelVotes : compPauseVotes;
+                    const wasApproved = votes[role];
                     if (payload.action === "cancel") {
                         if (compPhase !== "countdown" && compPhase !== "running") return;
                         compCancelVotes[role] = payload.approved === true;
@@ -14336,6 +14575,15 @@ window.onHideSwitch = function (sw) {
                         if (compPhase !== "running" || (payload.action === "pause" && compPaused) || (payload.action === "resume" && !compPaused)) return;
                         compPauseVotes[role] = payload.approved === true;
                     } else return;
+                    const complete = payload.action === "cancel"
+                        ? compCancelVotes.host && compCancelVotes.guest
+                        : compPauseVotes.host && compPauseVotes.guest;
+                    const actionName = payload.action === "cancel" ? "cancellation" : payload.action === "pause" ? "pause" : "resume";
+                    if (payload.approved === true && !complete) {
+                        showToast(`Your teammate requested ${actionName}.`);
+                    } else if (payload.approved !== true && wasApproved) {
+                        showToast(`Your teammate withdrew the ${actionName} request.`);
+                    }
                     compCheckControl(payload.action);
                     renderComp();
                 }
@@ -14493,7 +14741,9 @@ window.onHideSwitch = function (sw) {
                         if (compPhase !== "running" || compEarlyVotes[role]) return;
                         compEarlyVotes[role] = true;
                         if (collabChannel) collabSend("comp-finish-vote", { peerId: collabSelfKey, id: compId });
-                        showToast(compSoloRemaining() ? "Your consent is recorded. Finishing solo…" : "Your consent is recorded. Waiting for the other artist…");
+                        showToast(compSoloRemaining()
+                            ? "Finishing the duel early and posting solo…"
+                            : "Finish-early request sent. Waiting for your teammate's agreement.");
                         renderComp();
                         compCheckEarlyFinish();
                     };
@@ -14504,6 +14754,9 @@ window.onHideSwitch = function (sw) {
                 function compRecvFinishVote(p) {
                     if (!collabChannel || !p || p.peerId === collabSelfKey || p.id !== compId || compPhase !== "running") return;
                     compEarlyVotes[collabIsHost ? "guest" : "host"] = true;
+                    if (!compEarlyVotes.host || !compEarlyVotes.guest) {
+                        showToast("Your teammate requested an early finish. Agree in the Compete tab to finish the duel.");
+                    }
                     renderComp();
                     compCheckEarlyFinish();
                 }
@@ -14627,14 +14880,18 @@ window.onHideSwitch = function (sw) {
                     const pane = $("pane-compete");
                     if (!pane) return;
                     const inRoom = !!collabChannel, host = !!collabIsHost, n = roomCount();
-                    const hero = '<div class="cp-hero"><span class="cp-hero-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg></span><div><strong>Duel mode</strong><small>' + compDurationMinutes + ' minutes \u00B7 split canvas \u00B7 random topic</small></div></div>';
+                    const pairedCanvas = window.__compSideBySideCanvas === true;
+                    const hero = '<div class="cp-hero"><span class="cp-hero-ico" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg></span><div><strong>Duel mode</strong><small>' + compDurationMinutes + ' minutes \u00B7 ' + (pairedCanvas ? 'full canvases' : 'split canvas') + ' \u00B7 random topic</small></div></div>';
                     const rules = '<div class="cp-card"><div class="cp-label">Rules</div><ul class="cp-rules">' +
                     '<li>Both artists draw the same random topic.</li>' +
                     '<li>5-second countdown, then ' + compDurationMinutes + ' minutes on the clock.</li>' +
-                    '<li>Canvas is split in half: host on the left, guest on the right.</li>' +
+                    (pairedCanvas
+                        ? '<li>Each artist gets a full canvas; the opponent appears in a live preview.</li>'
+                        : '<li>Canvas is split in half: host on the left, guest on the right.</li>') +
                     '<li>Brush, eraser and picker only (no fill, shapes, text, layers or tracing).</li>' +
                     '<li>Finished canvas posts to the wall automatically when time runs out.</li>' +
-                    '<li>Optional side-by-side mode adds a live opponent preview and posts both drawings together.</li></ul></div>';
+                    (pairedCanvas ? '<li>Both drawings post together side-by-side.</li>' : '<li>Optional paired-canvas mode gives each artist a full canvas and posts both drawings together.</li>') +
+                    '</ul></div>';
                     let body = "";
                     if (!inRoom) {
                         body = '<div class="cp-card"><div class="cp-label">Step 1</div><p class="cp-note" style="margin:6px 0 10px">A duel needs two artists. Start a Team room and let a friend join with the invite QR or link.</p>' +
@@ -14644,7 +14901,7 @@ window.onHideSwitch = function (sw) {
                             body = '<div class="cp-card"><div class="cp-label">Duel duration</div><div class="cp-row cp-duration-row">' +
                             COMP_DURATIONS.map(minutes => '<button type="button" class="cp-btn cp-duration-btn' + (minutes === compDurationMinutes ? ' active' : '') + '" onclick="compSetDuration(' + minutes + ')" aria-pressed="' + (minutes === compDurationMinutes) + '">' + minutes + ' min</button>').join('') +
                             '</div><div class="cp-label" style="margin-top:12px">Random topic</div><div class="cp-cat">' + esc(compPreCat) + '</div>' +
-                            '<label class="cp-pair-layout"><input type="checkbox" onchange="compSetSideBySideCanvas(this.checked)"' + (window.__compSideBySideCanvas === true ? ' checked' : '') + '><span><strong>Side-by-side canvas</strong><small>Show a live opponent preview and post both drawings together, left and right.</small></span></label>' +
+                            '<label class="cp-pair-layout"><input type="checkbox" onchange="compSetSideBySideCanvas(this.checked)"' + (pairedCanvas ? ' checked' : '') + '><span><strong>Paired full canvases</strong><small>Give each artist a full canvas, show a live opponent preview and post both drawings together.</small></span></label>' +
                             '<div class="cp-row"><button type="button" class="cp-btn" onclick="compReroll()">Reroll</button>' +
                             '<button type="button" class="cp-btn primary" onclick="compStartClick()"' + (n < 2 ? " disabled" : "") + '>Start duel</button></div>' +
                             '<p class="cp-note" style="margin-top:8px">' + (n < 2 ? "Waiting for your teammate to join the room\u2026" : "Both artists are here. Ready when you are.") + '</p></div>';
@@ -14657,7 +14914,7 @@ window.onHideSwitch = function (sw) {
                             '<div class="cp-row" style="margin-top:10px"><button type="button" class="cp-btn danger" onclick="compCancelClick()">Cancel</button></div></div>';
                         } else {
                             body = '<div class="cp-card"><div class="cp-label">Duel invite</div><div class="cp-cat">' + esc(compCat) + '</div>' +
-                            '<p class="cp-note">You draw on the right half for ' + compDurationMinutes + ' minutes.' + (window.__compSideBySideCanvas === true ? ' Both drawings will be posted side-by-side.' : '') + ' Ready?</p>' +
+                            '<p class="cp-note">' + (pairedCanvas ? 'You draw on your full canvas for ' : 'You draw on the right half for ') + compDurationMinutes + ' minutes.' + (pairedCanvas ? ' Both drawings will be posted side-by-side.' : '') + ' Ready?</p>' +
                             '<div class="cp-row" style="margin-top:10px">' +
                             '<button type="button" class="cp-btn danger" onclick="compDeclineInvite()">Decline</button>' +
                             '<button type="button" class="cp-btn primary" onclick="compAcceptInvite()">Join Duel</button></div></div>';
@@ -14684,7 +14941,7 @@ window.onHideSwitch = function (sw) {
                                 : "Both artists must agree before the match pauses.";
                         const phaseTxt = compPaused ? "Competition paused" : compPhase === "countdown" ? "Get ready\u2026" : compPhase === "running" ? "Competition in progress" : "Time's up. Posting to the wall\u2026";
                         body = '<div class="cp-card"><div class="cp-label">' + phaseTxt + '</div><div class="cp-cat">' + esc(compCat) + '</div>' +
-                        '<p class="cp-note">You draw on the <b>' + (compZone === "L" ? "left" : "right") + "</b> half. The timer is at the top of the screen.</p>" +
+                        '<p class="cp-note">' + (pairedCanvas ? 'You draw on your full canvas. ' : 'You draw on the <b>' + (compZone === "L" ? "left" : "right") + "</b> half. ") + 'The timer is at the top of the screen.</p>' +
                         (compPhase === "running" && !compPaused ? '<div class="cp-row" style="margin-top:10px"><button type="button" class="cp-btn primary" onclick="compFinishEarlyClick()"' + (compEarlyVotes[role] ? ' disabled' : '') + '>' + (compEarlyVotes[role] ? 'Waiting for others..' : solo ? 'Finish early solo' : 'Finish early') + '</button></div><p class="cp-note" style="margin-top:7px">' + earlyStatus + '</p>' : '') +
                         (compPhase === "running" ? '<div class="cp-row" style="margin-top:10px"><button type="button" class="cp-btn" onclick="compPauseClick()">' + (compPauseVotes[role] ? 'Withdraw pause request' : compPaused ? 'Request resume' : 'Request pause') + '</button></div><p class="cp-note" style="margin-top:7px">' + pauseStatus + '</p>' : '') +
                         ((compPhase === "countdown" || compPhase === "running") ? '<div class="cp-row" style="margin-top:10px"><button type="button" class="cp-btn danger" onclick="compCancelClick()">' + (compCancelVotes[role] ? 'Withdraw cancel request' : 'Request cancel') + '</button></div><p class="cp-note" style="margin-top:7px">' + cancelStatus + '</p>' : '') + '</div>';
@@ -15208,19 +15465,22 @@ window.onHideSwitch = function (sw) {
                         "Choose a destination wall before posting; the Post tab updates the posting destination.",
                         "Add an alias or choose anonymous posting before you share your drawing.",
                         "The post-size meter estimates upload size and warns when a drawing may upload slowly.",
+                        "In paired Team or Duel mode, each artist's canvas uploads as its own wall drawing; the two tiles sit side-by-side.",
                         "Replay, PNG, Share, and Video export your work; Clear removes the current canvas."
                     ],
                     team: [
                         "Start a shared room, then invite a teammate with its link or QR code.",
                         "Strokes and pointers sync live in a Team room; text and layer settings stay local.",
                         "Scan a teammate's collaboration QR code to join their room.",
-                        "Trace-image position and transforms can sync with your Team collaborator."
+                        "Trace-image position and transforms can sync with your Team collaborator.",
+                        "Choose Overlay, Side-by-side, or Hidden to control how your teammate's canvas appears."
                     ],
                     compete: [
                         "The host can choose 10, 15, 20, or 30 minutes and reroll the duel topic.",
                         "Optional round modifiers add constraints; Hidden Colors keeps opponent colors private.",
-                        "Pausing or cancelling normally needs both artists; the remaining artist can finish solo.",
-                        "In Duel Moment, replay strokes and post together, or post solo if your teammate left."
+                        "In paired mode, both artists draw on full canvases and upload separate, adjacent wall tiles.",
+                        "Tap the opponent preview in Duel Moment to view both finished canvases side-by-side.",
+                        "Pause, cancel, and finish-early requests need both artists; the remaining artist can finish solo."
                     ]
                 };
                 const tipIndices = Object.create(null);
@@ -16088,6 +16348,7 @@ window.onHideSwitch = function (sw) {
                 }
                 
                 function __duelCloseReviewOverlay() {
+                    if (typeof window.__duelCloseCanvasCompare === "function") window.__duelCloseCanvasCompare();
                     const chat = document.getElementById("collab-chat-overlay");
                     if (chat && chat.parentElement && chat.parentElement.id === "dr-chat-slot") {
                         try { if (typeof collabChatClose === "function") collabChatClose(); } catch (_) {}
@@ -16174,6 +16435,106 @@ window.onHideSwitch = function (sw) {
                         );
                     } else cancelUpload();
                 }
+
+                function __duelGetReviewCanvases() {
+                    const layer = Array.isArray(layers) && layers.find(item =>
+                        item && item.id === collabSharedLayerId && item.type === "draw"
+                    );
+                    if (!layer || !Array.isArray(layer.strokes)) return null;
+                    const strokes = { host: [], guest: [] };
+                    for (const stroke of layer.strokes) {
+                        if (!stroke || stroke.hidden) continue;
+                        const owner = collabStrokePeerId(stroke);
+                        if (!owner) strokes.host.push(stroke);
+                        else if (owner === collabSelfKey) strokes[collabIsHost ? "host" : "guest"].push(stroke);
+                        else strokes[collabIsHost ? "guest" : "host"].push(stroke);
+                    }
+                    const names = typeof compNames === "function" ? compNames() : { L: "Host", R: "Guest" };
+                    return {
+                        host: { author: String(names.L || "Host").slice(0, 24), strokes: strokes.host },
+                        guest: { author: String(names.R || "Guest").slice(0, 24), strokes: strokes.guest }
+                    };
+                }
+
+                function __duelOpenCanvasCompare() {
+                    const existing = document.getElementById("duel-canvas-compare");
+                    if (existing) {
+                        existing.querySelector("button")?.focus();
+                        return;
+                    }
+                    const canvases = __duelGetReviewCanvases();
+                    if (!canvases) {
+                        showToast("Both finished canvases aren't available to view yet.");
+                        return;
+                    }
+
+                    const modal = document.createElement("div");
+                    modal.id = "duel-canvas-compare";
+                    modal.className = "duel-canvas-compare";
+                    modal.setAttribute("role", "dialog");
+                    modal.setAttribute("aria-modal", "true");
+                    modal.setAttribute("aria-labelledby", "duel-canvas-compare-title");
+                    const panel = document.createElement("section");
+                    panel.className = "duel-canvas-compare-panel";
+                    const header = document.createElement("header");
+                    header.className = "duel-canvas-compare-header";
+                    const title = document.createElement("h2");
+                    title.id = "duel-canvas-compare-title";
+                    title.textContent = "Both duel canvases";
+                    const closeButton = document.createElement("button");
+                    closeButton.type = "button";
+                    closeButton.className = "duel-canvas-compare-close";
+                    closeButton.textContent = "Close";
+                    header.append(title, closeButton);
+                    const grid = document.createElement("div");
+                    grid.className = "duel-canvas-compare-grid";
+                    for (const artist of [canvases.host, canvases.guest]) {
+                        const figure = document.createElement("figure");
+                        figure.className = "duel-canvas-compare-item";
+                        const caption = document.createElement("figcaption");
+                        caption.textContent = artist.author;
+                        const canvas = document.createElement("canvas");
+                        canvas.width = canvas.height = 800;
+                        canvas.setAttribute("aria-label", artist.author + "'s finished canvas");
+                        const ctx = canvas.getContext("2d");
+                        if (!ctx) {
+                            showToast("Couldn't render both finished canvases.");
+                            return;
+                        }
+                        ctx.fillStyle = "#ffffff";
+                        ctx.fillRect(0, 0, canvas.width, canvas.height);
+                        renderStrokesInstant(ctx, artist.strokes, canvas.width, false);
+                        figure.append(caption, canvas);
+                        grid.appendChild(figure);
+                    }
+                    panel.append(header, grid);
+                    modal.appendChild(panel);
+                    document.body.appendChild(modal);
+
+                    const trigger = document.getElementById("collab-opponent-preview");
+                    const close = () => {
+                        document.removeEventListener("keydown", onKeyDown);
+                        modal.remove();
+                        if (trigger && trigger.isConnected) trigger.focus();
+                        if (window.__duelCloseCanvasCompare === close) window.__duelCloseCanvasCompare = null;
+                    };
+                    const onKeyDown = event => {
+                        if (event.key === "Escape") {
+                            event.preventDefault();
+                            close();
+                        }
+                    };
+                    closeButton.addEventListener("click", close);
+                    modal.addEventListener("click", event => {
+                        if (event.target === modal) close();
+                    });
+                    document.addEventListener("keydown", onKeyDown);
+                    window.__duelCloseCanvasCompare = close;
+                    closeButton.focus();
+                }
+
+                window.__duelGetReviewCanvases = __duelGetReviewCanvases;
+                window.__duelOpenCanvasCompare = __duelOpenCanvasCompare;
                 
                 function __duelShowReviewOverlay() {
                     __v7RemoveOverlayOnly();
@@ -16288,6 +16649,7 @@ window.onHideSwitch = function (sw) {
                         
                         __duelUpdateReviewUI();
                         if (typeof hudPaint === "function") hudPaint();
+                        if (typeof scheduleSideBySidePreview === "function") scheduleSideBySidePreview();
                         
                         if (totalStrokes > 0) runReplay();
                     }
