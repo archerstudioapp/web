@@ -1505,6 +1505,7 @@ function preloadAllFonts() {
         const COLLAB_VIEW_MODES = ["overlay", "side-by-side", "hidden"];
         const savedCollabViewMode = lsGet(COLLAB_VIEW_MODE_STORAGE_KEY, "overlay");
         let collabViewMode = COLLAB_VIEW_MODES.includes(savedCollabViewMode) ? savedCollabViewMode : "overlay";
+        let collabViewModeSynced = false;
         let collabStrokeSequence = 0;
         let collabCurrentStrokeId = null;
         bindAppState("collabChannel", () => collabChannel, value => { collabChannel = value; });
@@ -3098,7 +3099,7 @@ function preloadAllFonts() {
                     if (viewOption) viewOption.hidden = !collabChannel;
                     if (viewMode) {
                         viewMode.value = collabViewMode;
-                        viewMode.disabled = !collabChannel || window.__compSideBySideActive === true;
+                        viewMode.disabled = !collabChannel || collabChannel.state !== "joined" || !collabViewModeSynced || window.__compSideBySideActive === true;
                     }
                     if (note) {
                         note.textContent = collabSideBySideCanvas
@@ -3109,9 +3110,9 @@ function preloadAllFonts() {
                 }
 
                 function setCollabPreviewMode(mode) {
-                    if (!collabChannel) {
+                    if (!collabChannel || collabChannel.state !== "joined") {
                         syncCollabSideBySideUI();
-                        showToast("Join a Team room to change this view.");
+                        showToast(collabChannel ? "Wait until the Team room is connected to change this view." : "Join a Team room to change this view.");
                         return;
                     }
                     if (!COLLAB_VIEW_MODES.includes(mode)) {
@@ -3119,15 +3120,30 @@ function preloadAllFonts() {
                         showToast("Choose a valid teammate view.");
                         return;
                     }
+                    const previousMode = collabViewMode;
                     collabViewMode = mode;
                     if (!lsSet(COLLAB_VIEW_MODE_STORAGE_KEY, mode)) {
-                        showToast("View changed, but couldn't save your preference on this device.");
+                        showToast("View synced, but couldn't save your preference on this device.");
                     }
                     syncCollabSideBySideUI();
                     if (collabShouldIsolateCanvas()) collabPreviewCtx.clearRect(0, 0, 500, 500);
                     else if (collabRemotePreview.length) renderStrokesInstant(collabPreviewCtx, collabRemotePreview, 500, true);
                     redrawStudio();
                     updateHistoryUI();
+                    collabSend("collab-preview-mode", { peerId: collabSelfKey, mode }).then(delivered => {
+                        if (!delivered && collabViewMode === mode) {
+                            collabViewMode = previousMode;
+                            const saved = lsSet(COLLAB_VIEW_MODE_STORAGE_KEY, previousMode);
+                            syncCollabSideBySideUI();
+                            if (collabShouldIsolateCanvas()) collabPreviewCtx.clearRect(0, 0, 500, 500);
+                            else if (collabRemotePreview.length) renderStrokesInstant(collabPreviewCtx, collabRemotePreview, 500, true);
+                            redrawStudio();
+                            updateHistoryUI();
+                            showToast(saved
+                                ? "Couldn't sync the teammate view. The previous view was restored."
+                                : "Couldn't sync the teammate view or save the previous view.");
+                        }
+                    });
                 }
                 window.setCollabPreviewMode = setCollabPreviewMode;
 
@@ -3745,6 +3761,7 @@ function preloadAllFonts() {
                     collabIsHost = isHost;
                     collabHadHost = isHost;
                     collabSyncReady = isHost;
+                    collabViewModeSynced = isHost;
                     try {
                         collabSelfKey = collabRandomHex(8);
                     } catch (error) {
@@ -3793,7 +3810,10 @@ function preloadAllFonts() {
                     })
                     .on("broadcast", { event: "snapshot-request" }, () => {
                         sendCollabSnapshot();
-                        if (collabIsHost) collabSend("collab-canvas-layout", { peerId: collabSelfKey, sideBySide: collabSideBySideCanvas });
+                        if (collabIsHost) {
+                            collabSend("collab-canvas-layout", { peerId: collabSelfKey, sideBySide: collabSideBySideCanvas });
+                            collabSend("collab-preview-mode", { peerId: collabSelfKey, mode: collabViewMode });
+                        }
                     })
                     .on("broadcast", { event: "radio-sync" }, ({ payload }) => collabRadioReceive(payload))
                     .on("broadcast", { event: "radio-request" }, () => collabRadioSendNow())
@@ -3807,6 +3827,19 @@ function preloadAllFonts() {
                         if (collabShouldIsolateCanvas()) collabPreviewCtx.clearRect(0, 0, 500, 500);
                         else if (collabRemotePreview.length) renderStrokesInstant(collabPreviewCtx, collabRemotePreview, 500, true);
                         redrawStudio();
+                    })
+                    .on("broadcast", { event: "collab-preview-mode" }, ({ payload }) => {
+                        if (!payload || typeof payload.peerId !== "string" || payload.peerId === collabSelfKey || !COLLAB_VIEW_MODES.includes(payload.mode)) return;
+                        collabViewMode = payload.mode;
+                        collabViewModeSynced = true;
+                        if (!lsSet(COLLAB_VIEW_MODE_STORAGE_KEY, payload.mode)) {
+                            showToast("Teammate view synced, but couldn't save the preference on this device.");
+                        }
+                        syncCollabSideBySideUI();
+                        if (collabShouldIsolateCanvas()) collabPreviewCtx.clearRect(0, 0, 500, 500);
+                        else if (collabRemotePreview.length) renderStrokesInstant(collabPreviewCtx, collabRemotePreview, 500, true);
+                        redrawStudio();
+                        updateHistoryUI();
                     })
                     .on("broadcast", { event: "collab-data-chunk" }, ({ payload }) => receiveCollabSnapshotChunk(payload))
                     .subscribe(async status => {
@@ -3927,6 +3960,7 @@ function preloadAllFonts() {
                     collabIsHost = false;
                     collabHadHost = false;
                     collabSyncReady = false;
+                    collabViewModeSynced = false;
                     collabSharedLayerId = null;
                     collabSideBySideCanvas = false;
                     collabCurrentStrokeId = null;
@@ -9349,7 +9383,7 @@ function preloadAllFonts() {
                                                     '<option value="side-by-side">Side-by-side canvases</option>' +
                                                     '<option value="hidden">Hide preview</option>' +
                                                     '</select>' +
-                                                    '<small>Side-by-side canvases stack on narrow screens.</small>' +
+                                                    '<small>View changes sync to both teammates. Side-by-side canvases stack on narrow screens.</small>' +
                                                     '</div>' +
                                                     '<div class="collab-layout-option" id="collab-layout-option" hidden>' +
                                                     '<label><input type="checkbox" id="collab-side-by-side-toggle" onchange="setCollabSideBySideCanvas(this.checked)" />' +
@@ -15473,7 +15507,7 @@ window.onHideSwitch = function (sw) {
                         "Strokes and pointers sync live in a Team room; text and layer settings stay local.",
                         "Scan a teammate's collaboration QR code to join their room.",
                         "Trace-image position and transforms can sync with your Team collaborator.",
-                        "Choose Overlay, Side-by-side, or Hidden to control how your teammate's canvas appears."
+                        "Choose Overlay, Side-by-side, or Hidden; your view choice syncs to both teammates."
                     ],
                     compete: [
                         "The host can choose 10, 15, 20, or 30 minutes and reroll the duel topic.",
