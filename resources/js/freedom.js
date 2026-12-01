@@ -124,9 +124,22 @@ function submitDraftRename(event) {
     showToast("Draft renamed");
 }
 
-var hapticOn = true, lastHapticAt = 0, iosHapticLabel = null, v3Ready = false;
+var hapticOn = true, lastHapticAt = 0, iosHapticLabel = null, v3Ready = false, hapticUnlocked = false;
+function unlockHaptics(event) {
+    if (!event.isTrusted) return;
+    hapticUnlocked = true;
+    window.removeEventListener("pointerdown", unlockHaptics, true);
+    window.removeEventListener("touchstart", unlockHaptics, true);
+    window.removeEventListener("keydown", unlockHaptics, true);
+}
+window.addEventListener("pointerdown", unlockHaptics, true);
+window.addEventListener("touchstart", unlockHaptics, { capture: true, passive: true });
+window.addEventListener("keydown", unlockHaptics, true);
+
 function haptic(ms = 8) {
     if (!hapticOn) return;
+    const userActivation = navigator.userActivation;
+    if (!hapticUnlocked && !(userActivation && userActivation.hasBeenActive)) return;
     const now = performance.now();
     if (now - lastHapticAt < 35) return;
     lastHapticAt = now;
@@ -1506,6 +1519,8 @@ function preloadAllFonts() {
         const savedCollabViewMode = lsGet(COLLAB_VIEW_MODE_STORAGE_KEY, "overlay");
         let collabViewMode = COLLAB_VIEW_MODES.includes(savedCollabViewMode) ? savedCollabViewMode : "overlay";
         let collabViewModeSynced = false;
+        let collabHostResumeSnapshotPending = false;
+        let collabPendingSnapshotRecovery = null;
         let collabStrokeSequence = 0;
         let collabCurrentStrokeId = null;
         bindAppState("collabChannel", () => collabChannel, value => { collabChannel = value; });
@@ -3286,6 +3301,37 @@ function preloadAllFonts() {
                     collabCursorExpiryTimers.delete(peerId);
                 }
                 
+                function requestCollabSnapshotRecovery(entries) {
+                    if (!collabHostResumeSnapshotPending || !collabChannel || !collabIsHost) return;
+                    const guest = entries.find(entry => entry.key !== collabSelfKey && !(entry.meta && entry.meta.host));
+                    if (!guest) return;
+                    const duel = typeof window.__duelReadSnapshot === "function" ? window.__duelReadSnapshot() : null;
+                    collabHostResumeSnapshotPending = false;
+                    if (!duel || typeof duel.id !== "string") return;
+                    const recovery = {
+                        requestId: collabSelfKey + ":resume:" + Date.now(),
+                        peerId: guest.key,
+                        duelId: duel.id
+                    };
+                    collabPendingSnapshotRecovery = recovery;
+                    collabSend("snapshot-recovery-request", {
+                        peerId: collabSelfKey,
+                        targetPeerId: recovery.peerId,
+                        requestId: recovery.requestId,
+                        duelId: recovery.duelId
+                    }).then(delivered => {
+                        if (!delivered && collabPendingSnapshotRecovery === recovery) {
+                            collabPendingSnapshotRecovery = null;
+                            showToast("Couldn't request the latest Duel drawing. The saved draft is still available.");
+                        }
+                    });
+                    setTimeout(() => {
+                        if (collabPendingSnapshotRecovery !== recovery) return;
+                        collabPendingSnapshotRecovery = null;
+                        showToast("The teammate's latest drawing couldn't be restored. Their saved draft remains available.");
+                    }, 15000);
+                }
+
                 function updateCollabPresenceUI() {
                     if (!collabChannel) return;
                     let state = {};
@@ -3302,6 +3348,7 @@ function preloadAllFonts() {
                     if (allowed.some(entry => entry.meta.host)) collabHadHost = true;
                     
                     if (selfPresent) collabHostWatch(allowed);
+                    requestCollabSnapshotRecovery(entries);
                     const current = new Set(entries.filter(entry => entry.key !== collabSelfKey).map(entry => entry.key));
                     for (const peerId of collabCursors.keys()) {
                         if (!current.has(peerId)) clearCollabCursor(peerId);
@@ -3418,7 +3465,7 @@ function preloadAllFonts() {
                     }, 45);
                 }
                 
-                async function sendCollabChunked(kind, serialized) {
+                async function sendCollabChunked(kind, serialized, targetPeerId, requestId, duelId) {
                     if (serialized.length > 2000000) {
                         showToast("This drawing update is too large to share live");
                         return false;
@@ -3430,14 +3477,20 @@ function preloadAllFonts() {
                     const chunkSize = 60000;
                     const count = Math.ceil(serialized.length / chunkSize);
                     for (let index = 0; index < count; index++) {
-                        const sent = await collabSend("collab-data-chunk", {
+                        const payload = {
                             peerId: collabSelfKey,
                             kind,
                             transferId,
                             index,
                             count,
                             data: serialized.slice(index * chunkSize, (index + 1) * chunkSize)
-                        });
+                        };
+                        if (targetPeerId) {
+                            payload.targetPeerId = targetPeerId;
+                            payload.requestId = requestId;
+                            payload.duelId = duelId;
+                        }
+                        const sent = await collabSend("collab-data-chunk", payload);
                         if (!sent) return false;
                     }
                     return true;
@@ -3627,16 +3680,26 @@ function preloadAllFonts() {
                 
                 function receiveCollabSnapshotChunk(payload) {
                     if (!payload || payload.peerId === collabSelfKey ||
-                        !["snapshot", "stroke-commit"].includes(payload.kind) ||
+                        !["snapshot", "snapshot-recovery", "stroke-commit"].includes(payload.kind) ||
                         typeof payload.transferId !== "string" || !Number.isInteger(payload.index) ||
                         !Number.isInteger(payload.count) || payload.count < 1 || payload.count > 34 ||
                         payload.index < 0 || payload.index >= payload.count ||
                         typeof payload.data !== "string" || payload.data.length > 60000) return;
+                    if (payload.kind === "snapshot-recovery") {
+                        const pending = collabPendingSnapshotRecovery;
+                        if (!collabIsHost || !pending || payload.targetPeerId !== collabSelfKey ||
+                            payload.peerId !== pending.peerId || payload.requestId !== pending.requestId ||
+                            payload.duelId !== pending.duelId) return;
+                    }
                         
                         let transfer = collabSnapshotTransfers.get(payload.transferId);
                         if (!transfer) {
                             transfer = {
                                 kind: payload.kind,
+                                peerId: payload.peerId,
+                                targetPeerId: payload.targetPeerId || null,
+                                requestId: payload.requestId || null,
+                                duelId: payload.duelId || null,
                                 count: payload.count,
                                 chunks: new Array(payload.count),
                                 size: 0,
@@ -3650,6 +3713,10 @@ function preloadAllFonts() {
                         
                         if (
                             transfer.kind !== payload.kind ||
+                            transfer.peerId !== payload.peerId ||
+                            transfer.targetPeerId !== (payload.targetPeerId || null) ||
+                            transfer.requestId !== (payload.requestId || null) ||
+                            transfer.duelId !== (payload.duelId || null) ||
                             transfer.count !== payload.count ||
                             Object.prototype.hasOwnProperty.call(transfer.chunks, payload.index)
                         ) return;
@@ -3678,7 +3745,13 @@ function preloadAllFonts() {
                                 applyCollabStrokeCommit(data);
                                 return;
                             }
-                            if (collabIsHost || !data || !Array.isArray(data.layers) || data.layers.length > 100) return;
+                            if (payload.kind === "snapshot-recovery") {
+                                const pending = collabPendingSnapshotRecovery;
+                                if (!collabIsHost || !pending || payload.targetPeerId !== collabSelfKey ||
+                                    payload.peerId !== pending.peerId || payload.requestId !== pending.requestId ||
+                                    payload.duelId !== pending.duelId) return;
+                            } else if (collabIsHost) return;
+                            if (!data || !Array.isArray(data.layers) || data.layers.length > 100) return;
                             
                             loadDraft(data);
                             ensureCollabSharedLayer();
@@ -3697,7 +3770,11 @@ function preloadAllFonts() {
                             }
                             scheduleDraftSave();
                             scheduleSideBySidePreview();
-                            showToast("Shared drawing loaded");
+                            if (payload.kind === "snapshot-recovery") {
+                                collabPersistHost();
+                                collabPendingSnapshotRecovery = null;
+                            }
+                            showToast(payload.kind === "snapshot-recovery" ? "Latest shared drawing restored" : "Shared drawing loaded");
                         } catch (error) {
                             console.error("Unable to load the shared drawing snapshot.", {
                                 transferId: payload.transferId,
@@ -3813,6 +3890,27 @@ function preloadAllFonts() {
                         if (collabIsHost) {
                             collabSend("collab-canvas-layout", { peerId: collabSelfKey, sideBySide: collabSideBySideCanvas });
                             collabSend("collab-preview-mode", { peerId: collabSelfKey, mode: collabViewMode });
+                        }
+                    })
+                    .on("broadcast", { event: "snapshot-recovery-request" }, ({ payload }) => {
+                        if (!payload || collabIsHost || payload.peerId === collabSelfKey ||
+                            payload.targetPeerId !== collabSelfKey || typeof payload.requestId !== "string" ||
+                            typeof payload.duelId !== "string") return;
+                        const duel = typeof window.__duelReadSnapshot === "function" ? window.__duelReadSnapshot() : null;
+                        if (!duel || duel.id !== payload.duelId) return;
+                        try {
+                            sendCollabChunked(
+                                "snapshot-recovery",
+                                JSON.stringify(serializeStudioDraft()),
+                                payload.peerId,
+                                payload.requestId,
+                                payload.duelId
+                            ).then(delivered => {
+                                if (!delivered) showToast("Couldn't send the latest Duel drawing to the returning host.");
+                            });
+                        } catch (error) {
+                            console.error("Could not prepare the latest Duel drawing for host recovery.", error);
+                            showToast("Couldn't prepare the latest Duel drawing for recovery.");
                         }
                     })
                     .on("broadcast", { event: "radio-sync" }, ({ payload }) => collabRadioReceive(payload))
@@ -9086,7 +9184,7 @@ function preloadAllFonts() {
                                                 
                                                 var LS_COLLAB_HOST = "fw_collab_host_v1";
                                                 var LS_COLLAB_PING = "fw_collab_ping_v1";
-                                                var COLLAB_HOST_TTL = 10 * 60 * 1000;
+                                                var COLLAB_HOST_TTL = 45 * 60 * 1000;
                                                 var COLLAB_HOST_GRACE_MS = 60000;
                                                 var TERMS_VERSION = "2026-1";
                                                 var TERMS_ASK_EVERY_TIME = true;
@@ -9094,6 +9192,8 @@ function preloadAllFonts() {
                                                 var collabStash = null;
                                                 var collabForceKey = null;
                                                 var collabHostGoneTimer = null;
+                                                var collabHostLossHandled = false;
+                                                var collabHostLossDraftSaved = false;
                                                 var collabRadioOn = false;
                                                 var collabRadioLast = "";
                                                 var collabRadioHint = null;
@@ -9142,7 +9242,11 @@ function preloadAllFonts() {
                                                 
                                                 const _saveWipNow = saveCurrentWipNow;
                                                 saveCurrentWipNow = function () {
-                                                    if (collabStash) { collabPersistHost(); return true; }
+                                                    if (collabStash) {
+                                                        if (collabIsHost) collabPersistHost();
+                                                        else if (collabHostLossDraftSaved && collabChannel) collabSaveSharedDraft(serializeStudioDraft(), true);
+                                                        return true;
+                                                    }
                                                     return _saveWipNow.apply(this, arguments);
                                                 };
                                                 
@@ -9164,6 +9268,8 @@ function preloadAllFonts() {
                                                 const _startCollabRoom = startCollabRoom;
                                                 startCollabRoom = function (roomId, isHost) {
                                                     if (collabChannel) return _startCollabRoom.apply(this, arguments);
+                                                    collabHostLossHandled = false;
+                                                    collabHostLossDraftSaved = false;
                                                     const hadStash = !!collabStash;
                                                     if (!hadStash) collabStash = serializeStudioDraft();
                                                     if (!isHost) collabClearHostSession();
@@ -9174,22 +9280,37 @@ function preloadAllFonts() {
                                                     return ok;
                                                 };
                                                 
-                                                function collabSaveSharedDraft(data) {
+                                                function collabSaveSharedDraft(data, quiet) {
                                                     try {
+                                                        const draftId = collabRoomId ? "wip_room_" + collabRoomId.toLowerCase() : "wip_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+                                                        const existing = wipDrafts.find(draft => draft.id === draftId);
+                                                        if (existing) {
+                                                            existing.data = data;
+                                                            existing.updatedAt = Date.now();
+                                                            existing.title = "Shared room " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+                                                            persistWipDrafts();
+                                                            renderWipSelector();
+                                                            if (!quiet) showToast("Shared drawing draft updated");
+                                                            return true;
+                                                        }
                                                         if (wipDrafts.length >= 3) {
                                                             const oldest = wipDrafts.filter(d => d.id !== activeWipId).sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0))[0];
                                                             if (oldest) wipDrafts = wipDrafts.filter(d => d !== oldest);
                                                         }
                                                         wipDrafts.push({
-                                                            id: "wip_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+                                                            id: draftId,
                                                             title: "Shared room " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                                                            updatedAt: Date.now() - 1,
+                                                            updatedAt: Date.now(),
                                                             data: data
                                                         });
                                                         persistWipDrafts();
                                                         renderWipSelector();
-                                                        showToast("Shared drawing saved as a draft");
-                                                    } catch (e) { console.error("Could not save the shared drawing as a draft.", e); }
+                                                        if (!quiet) showToast("Shared drawing saved as a draft");
+                                                        return true;
+                                                    } catch (e) {
+                                                        console.error("Could not save the shared drawing as a draft.", e);
+                                                        return false;
+                                                    }
                                                 }
                                                 
                                                 const _leaveCollaboration = leaveCollaboration;
@@ -9204,32 +9325,88 @@ function preloadAllFonts() {
                                                     }
                                                     clearTimeout(collabHostGoneTimer);
                                                     collabHostGoneTimer = null;
+                                                    const sharedDraftWasSaved = collabHostLossDraftSaved;
+                                                    const preservingDuel = hadRoom && (compPhase !== "idle" || window.__duelPreserveSnapshotOnLeave === true);
+                                                    let teammatePresent = false;
+                                                    if (hadRoom && collabChannel) {
+                                                        try {
+                                                            teammatePresent = Object.keys(collabChannel.presenceState() || {}).some(key => key !== collabSelfKey);
+                                                        } catch (error) {
+                                                            console.warn("Could not verify teammates before leaving the room.", error);
+                                                        }
+                                                    }
+                                                    const preserveRoomForRejoin = preservingDuel || (wasHost && teammatePresent);
+                                                    if (preserveRoomForRejoin && wasHost) collabPersistHost();
+                                                    if (preservingDuel) window.__duelPreserveSnapshotOnLeave = true;
                                                     if (typeof compEnd === "function" && compPhase !== "idle") compEnd();
-                                                    if (typeof __duelSaveSnapshot === "function") __duelSaveSnapshot();
-                                                    const result = await _leaveCollaboration.apply(this, arguments);
-                                                    if (wasHost) collabClearHostSession();
+                                                    if (!preservingDuel && typeof __duelSaveSnapshot === "function") __duelSaveSnapshot();
+                                                    let result;
+                                                    try {
+                                                        result = await _leaveCollaboration.apply(this, arguments);
+                                                    } finally {
+                                                        window.__duelPreserveSnapshotOnLeave = false;
+                                                    }
+                                                    if (wasHost && !preserveRoomForRejoin) collabClearHostSession();
                                                     collabStopRadio();
                                                     clearTimeout(draftSaveTimer);
                                                     collabStash = null;
                                                     if (hadRoom && stash) {
-                                                        if (sharedCopy) collabSaveSharedDraft(sharedCopy);
+                                                        if (sharedCopy && !sharedDraftWasSaved) collabSaveSharedDraft(sharedCopy);
                                                         loadDraft(stash);
                                                     }
+                                                    collabHostLossHandled = false;
+                                                    collabHostLossDraftSaved = false;
+                                                    collabHostResumeSnapshotPending = false;
+                                                    collabPendingSnapshotRecovery = null;
                                                     return result;
                                                 };
                                                 
                                                 
                                                 function collabHostWatch(allowed) {
-                                                    if (collabIsHost || !collabHadHost) { clearTimeout(collabHostGoneTimer); collabHostGoneTimer = null; return; }
+                                                    if (collabIsHost || !collabHadHost) {
+                                                        clearTimeout(collabHostGoneTimer);
+                                                        collabHostGoneTimer = null;
+                                                        collabHostLossHandled = false;
+                                                        collabHostLossDraftSaved = false;
+                                                        return;
+                                                    }
                                                     const hostHere = allowed.some(e => e.meta && e.meta.host);
-                                                    if (hostHere) { clearTimeout(collabHostGoneTimer); collabHostGoneTimer = null; return; }
-                                                    if (collabHostGoneTimer) return;
+                                                    if (hostHere) {
+                                                        clearTimeout(collabHostGoneTimer);
+                                                        collabHostGoneTimer = null;
+                                                        collabHostLossHandled = false;
+                                                        collabHostLossDraftSaved = false;
+                                                        return;
+                                                    }
+                                                    if (!collabHostLossDraftSaved) {
+                                                        try {
+                                                            const sharedLayer = layers.find(layer => layer.id === collabSharedLayerId && layer.type === "draw");
+                                                            if (sharedLayer && sharedLayer.strokes.length) {
+                                                                collabHostLossDraftSaved = collabSaveSharedDraft(serializeStudioDraft());
+                                                            } else {
+                                                                collabHostLossDraftSaved = true;
+                                                            }
+                                                            if (typeof __duelSaveSnapshot === "function") __duelSaveSnapshot();
+                                                        } catch (error) {
+                                                            console.error("Could not preserve the shared drawing after the host disconnected.", error);
+                                                        }
+                                                    }
+                                                    if (collabHostGoneTimer || collabHostLossHandled) return;
                                                     showToast("Host disconnected. Waiting 60 seconds for them to reconnect…");
                                                     collabHostGoneTimer = setTimeout(() => {
                                                         collabHostGoneTimer = null;
                                                         if (!collabChannel || collabIsHost) return;
-                                                        leaveCollaboration(true);
-                                                        showToast("The host left. Back to your own drawing.");
+                                                        let currentState = {};
+                                                        try { currentState = collabChannel.presenceState() || {}; } catch (error) {
+                                                            console.warn("Could not verify the host's collaboration presence.", error);
+                                                            return;
+                                                        }
+                                                        const hostReturned = Object.values(currentState).some(values =>
+                                                            (Array.isArray(values) ? values : [values]).some(meta => meta && meta.host)
+                                                        );
+                                                        if (hostReturned) return;
+                                                        collabHostLossHandled = true;
+                                                        showToast("Host is still away. The room and active Duel stay open while you remain connected.");
                                                     }, COLLAB_HOST_GRACE_MS);
                                                 }
                                                 
@@ -9245,7 +9422,9 @@ function preloadAllFonts() {
                                                     collabForceKey = /^[a-f0-9]{16}$/i.test(s.key || "") ? s.key : null;
                                                     switchView("draw");
                                                     setDrawTab("team");
+                                                    collabHostResumeSnapshotPending = true;
                                                     if (!startCollabRoom(s.roomId, true)) {
+                                                        collabHostResumeSnapshotPending = false;
                                                         const own = collabStash;
                                                         collabStash = null;
                                                         if (own) loadDraft(own);
@@ -9468,7 +9647,7 @@ function preloadAllFonts() {
                                                     window.collabLeaveClick = function () {
                                                         if (!collabChannel) return;
                                                         if (collabIsHost) {
-                                                            askConsent("End the shared room?", "Guests go back to their own drawings. The shared drawing is saved as a draft and your own design comes back.",
+                                                            askConsent("Leave the shared room?", "Your drawing returns to you. If a teammate remains connected, the room stays open and can be rejoined; the shared drawing is saved as a draft.",
 () => leaveCollaboration(), { danger: true, okLabel: "End room" });
                                                             } else {
 askConsent("Leave the room?", "You go back to your own drawing on this device.", () => leaveCollaboration(), { okLabel: "Leave" });
@@ -12285,6 +12464,85 @@ window.onHideSwitch = function (sw) {
         lsSet(LS_WHATS_NEW_VER, info.appVersion);
         modal.classList.add("open");
     };
+    function renderUpdateCatalog() {
+        var content = $("update-catalog-content");
+        var changeLog = String(ver && ver.siteChangeLog || "").trim();
+        if (!content) return;
+        content.replaceChildren();
+        if (!changeLog) {
+            content.textContent = "The update history is currently unavailable.";
+            return;
+        }
+        var entries = [];
+        var current = null;
+        changeLog.split(/\r?\n/).forEach(function (line) {
+            var text = line.trim();
+            if (!text) return;
+            if (text.indexOf("- ") === 0) {
+                if (!current) {
+                    current = { heading: "Recent updates", items: [] };
+                    entries.push(current);
+                }
+                current.items.push(text.slice(2));
+            } else {
+                current = { heading: text, items: [] };
+                entries.push(current);
+            }
+        });
+        entries.forEach(function (entry) {
+            var article = document.createElement("article");
+            article.className = "update-catalog-entry";
+            var heading = document.createElement("h4");
+            heading.textContent = entry.heading;
+            article.appendChild(heading);
+            if (entry.items.length) {
+                var list = document.createElement("ul");
+                entry.items.forEach(function (item) {
+                    var itemNode = document.createElement("li");
+                    itemNode.textContent = item;
+                    list.appendChild(itemNode);
+                });
+                article.appendChild(list);
+            }
+            content.appendChild(article);
+        });
+    }
+    window.openUpdateCatalog = function () {
+        var modal = $("update-catalog-modal");
+        var content = $("update-catalog-content");
+        if (!modal || !content) return;
+        modal.classList.add("open");
+        modal.setAttribute("aria-hidden", "false");
+        var dialog = modal.querySelector("[role='dialog']");
+        if (dialog) dialog.focus();
+        if (ver && ver.siteChangeLog) {
+            renderUpdateCatalog();
+            return;
+        }
+        content.textContent = "Loading update history…";
+        loadVersionInfo(true).then(function () {
+            if (ver && ver.siteChangeLog) {
+                renderUpdateCatalog();
+                return;
+            }
+            content.replaceChildren();
+            var message = document.createElement("p");
+            message.textContent = "Couldn't load the update history. Check your connection and try again.";
+            var retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "btn";
+            retry.textContent = "Try again";
+            retry.addEventListener("click", window.openUpdateCatalog);
+            content.appendChild(message);
+            content.appendChild(retry);
+        });
+    };
+    window.closeUpdateCatalog = function () {
+        var modal = $("update-catalog-modal");
+        if (!modal) return;
+        modal.classList.remove("open");
+        modal.setAttribute("aria-hidden", "true");
+    };
     window.flushPendingWhatsNew = function () {
         if (!focusModeActive && pendingWhatsNew) {
             var info = pendingWhatsNew;
@@ -12321,6 +12579,8 @@ window.onHideSwitch = function (sw) {
             line.textContent = parts.join(" · ");
             line.hidden = !parts.length;
         }
+        var catalogSummary = $("update-catalog-summary");
+        if (catalogSummary) catalogSummary.textContent = ver && ver.appVersion ? "Website updates · latest v" + ver.appVersion : "Browse recent improvements and releases";
         
         
         var card = $("update-card");
@@ -12445,7 +12705,7 @@ window.onHideSwitch = function (sw) {
         
         '<form class="auth-pane" id="auth-form-reset" data-pane="reset">' +
         '<div class="auth-note">Enter your account email and we will send a 6-digit reset code.</div>' +
-        F("ar-email", "Email", 'type="email" maxlength="80" placeholder="you@example.com"') +
+        F("ar-email", "Email", 'type="email" autocomplete="username" maxlength="80" placeholder="you@example.com"') +
         '<button type="button" class="btn btn-block" id="ar-send">Send verification code</button>' +
         '<div id="ar-code-wrap" hidden style="display:flex;flex-direction:column;gap:10px">' +
         F("ar-code", "6-digit code", 'inputmode="numeric" maxlength="6" placeholder="000000" style="letter-spacing:.25em;font-weight:700;text-align:center"') +
@@ -14371,6 +14631,11 @@ window.onHideSwitch = function (sw) {
                 showToast("Nothing of yours to undo");
             });
             hook("leaveCollaboration", o => function () {
+                if (collabChannel && compPhase !== "idle") {
+                    if (collabIsHost && typeof collabPersistHost === "function") collabPersistHost();
+                    if (typeof __duelSaveSnapshot === "function") __duelSaveSnapshot();
+                    window.__duelPreserveSnapshotOnLeave = true;
+                }
                 if (typeof compEnd === "function" && compPhase !== "idle") compEnd();
                 if (typeof __duelSaveSnapshot === "function") __duelSaveSnapshot();
                 clearTimeout(compInviteTimer);
@@ -14755,6 +15020,26 @@ window.onHideSwitch = function (sw) {
                     setPhase("running");
                     renderComp();
                 }
+                function compHostStillPresent() {
+                    if (!collabChannel) return false;
+                    try {
+                        const state = collabChannel.presenceState() || {};
+                        return Object.entries(state).some(([key, values]) =>
+                            key !== collabSelfKey &&
+                            (Array.isArray(values) ? values : [values]).some(meta => meta && meta.host)
+                        );
+                    } catch (error) {
+                        console.warn("Could not verify the Duel host's presence.", error);
+                        return true;
+                    }
+                }
+                function preserveDuelForHostReconnect() {
+                    if (collabChannel && compHostStillPresent()) return false;
+                    if (typeof __duelSaveSnapshot === "function") __duelSaveSnapshot();
+                    showToast("The host is offline. The Duel is saved and the room stays open for them to rejoin.");
+                    return true;
+                }
+                window.__duelPreserveForHostReconnect = preserveDuelForHostReconnect;
                 function compFinish() {
                     if (compPhase !== "running") return;
                     setPhase("ending");
@@ -14764,7 +15049,10 @@ window.onHideSwitch = function (sw) {
                     if (collabIsHost) setTimeout(compHostPost, 3000);
                     else {
                         clearTimeout(compGuestTimer);
-                        compGuestTimer = setTimeout(() => { if (compPhase === "ending") compEnd("The host didn't finish posting"); }, 25000);
+                        compGuestTimer = setTimeout(() => {
+                            if (compPhase !== "ending") return;
+                            if (!preserveDuelForHostReconnect()) compEnd("The host didn't finish posting");
+                        }, 25000);
                     }
                 }
                 function compFinishEarlyClick() {
@@ -14804,7 +15092,10 @@ window.onHideSwitch = function (sw) {
                     if (collabIsHost) compEarlyPostTimer = setTimeout(compHostPost, 900);
                     else {
                         clearTimeout(compGuestTimer);
-                        compGuestTimer = setTimeout(() => { if (compPhase === "ending") compEnd("The host didn't finish posting"); }, 25000);
+                        compGuestTimer = setTimeout(() => {
+                            if (compPhase !== "ending") return;
+                            if (!preserveDuelForHostReconnect()) compEnd("The host didn't finish posting");
+                        }, 25000);
                     }
                 }
                 async function compHostPost() {
@@ -16713,6 +17004,8 @@ window.onHideSwitch = function (sw) {
                             clearTimeout(compGuestTimer);
                             compGuestTimer = setTimeout(() => {
                                 if (compPhase === "ending") {
+                                    if (typeof window.__duelPreserveForHostReconnect === "function" &&
+                                        window.__duelPreserveForHostReconnect()) return;
                                     if (__duelIsSoloRemaining()) __duelExecutePost(true);
                                     else compEnd("The host didn't finish posting");
                                 }
@@ -16950,12 +17243,12 @@ window.onHideSwitch = function (sw) {
                         }
                         
                         function saveSnapshot() {
-                            try {
-                                if (compPhase === "idle" || !compId) {
-                                    sessionStorage.removeItem(getRoomKey());
-                                    return;
-                                }
-                                sessionStorage.setItem(getRoomKey(), JSON.stringify({
+                            if (compPhase === "idle" || !compId) {
+                                if (window.__duelPreserveSnapshotOnLeave !== true) clearSnapshot();
+                                return;
+                            }
+                            const key = getRoomKey();
+                            const snapshot = JSON.stringify({
                                     id: compId,
                                     phase: compPhase,
                                     zone: compZone || (collabIsHost ? "L" : "R"),
@@ -16968,19 +17261,41 @@ window.onHideSwitch = function (sw) {
                                     earlyVotes: Object.assign({}, compEarlyVotes),
                                     reviewVotes: Object.assign({}, __duelReviewVotes),
                                     savedAt: Date.now()
-                                }));
-                            } catch (_) {}
+                            });
+                            try {
+                                localStorage.setItem(key, snapshot);
+                            } catch (error) {
+                                console.warn("Could not save the Duel rejoin state across app restarts.", error);
+                                try { sessionStorage.setItem(key, snapshot); } catch (sessionError) {
+                                    console.error("Could not save the Duel rejoin state for this session.", sessionError);
+                                }
+                            }
                         }
                         __duelSaveSnapshot = saveSnapshot;
                         
                         function clearSnapshot() {
-                            try { sessionStorage.removeItem(getRoomKey()); } catch (_) {}
+                            const key = getRoomKey();
+                            try { localStorage.removeItem(key); } catch (error) {
+                                console.warn("Could not clear the saved Duel rejoin state.", error);
+                            }
+                            try { sessionStorage.removeItem(key); } catch (error) {
+                                console.warn("Could not clear the session Duel rejoin state.", error);
+                            }
                         }
                         
                         function readSnapshot() {
+                            const key = getRoomKey();
+                            let raw = null;
+                            try { raw = localStorage.getItem(key); } catch (error) {
+                                console.warn("Could not read the saved Duel rejoin state.", error);
+                            }
+                            if (!raw) {
+                                try { raw = sessionStorage.getItem(key); } catch (error) {
+                                    console.warn("Could not read the session Duel rejoin state.", error);
+                                }
+                            }
+                            if (!raw) return null;
                             try {
-                                const raw = sessionStorage.getItem(getRoomKey());
-                                if (!raw) return null;
                                 const data = JSON.parse(raw);
                                 if (!data || !data.id || data.phase === "idle") return null;
                                 if (Date.now() - (data.savedAt || 0) > 45 * 60 * 1000) {
@@ -16992,6 +17307,7 @@ window.onHideSwitch = function (sw) {
                                 return null;
                             }
                         }
+                        window.__duelReadSnapshot = readSnapshot;
                         
                         function activateDuelUI(isEnding) {
                             if (typeof switchView === "function") switchView("draw");
@@ -17052,14 +17368,14 @@ window.onHideSwitch = function (sw) {
                         const __prevSetPhase = setPhase;
                         setPhase = window.setPhase = function (next) {
                             const res = __prevSetPhase.apply(this, arguments);
-                            if (next === "idle") clearSnapshot();
+                            if (next === "idle" && window.__duelPreserveSnapshotOnLeave !== true) clearSnapshot();
                             else saveSnapshot();
                             return res;
                         };
                         
                         const __prevCompEnd = compEnd;
                         compEnd = window.compEnd = function () {
-                            clearSnapshot();
+                            if (window.__duelPreserveSnapshotOnLeave !== true) clearSnapshot();
                             return __prevCompEnd.apply(this, arguments);
                         };
                         
@@ -17070,7 +17386,7 @@ window.onHideSwitch = function (sw) {
                             ch.__duelRejoinBound = true;
                             
                             ch.on("broadcast", { event: "duel-sync-request" }, ({ payload }) => {
-                                if (!payload || payload.peerId === collabSelfKey) return;
+                                if (!payload || payload.peerId === collabSelfKey || typeof payload.id !== "string") return;
                                 const live = compPhase !== "idle" ? {
                                     id: compId,
                                     phase: compPhase,
@@ -17084,7 +17400,7 @@ window.onHideSwitch = function (sw) {
                                     reviewVotes: __duelReviewVotes
                                 } : readSnapshot();
                                 
-                                if (live && live.phase && live.phase !== "idle") {
+                                if (live && live.id === payload.id && live.phase && live.phase !== "idle") {
                                     collabSend("duel-sync-state", {
                                         peerId: collabSelfKey,
                                         targetPeerId: payload.peerId,
@@ -17096,6 +17412,8 @@ window.onHideSwitch = function (sw) {
                             ch.on("broadcast", { event: "duel-sync-state" }, ({ payload }) => {
                                 if (!payload || payload.peerId === collabSelfKey) return;
                                 if (payload.targetPeerId && payload.targetPeerId !== collabSelfKey) return;
+                                const saved = readSnapshot();
+                                if (!saved || !payload.state || saved.id !== payload.state.id) return;
                                 if (payload.state && restoreDuelState(payload.state)) {
                                     showToast("Back in the active duel!");
                                 }
@@ -17111,7 +17429,8 @@ window.onHideSwitch = function (sw) {
                                     activateDuelUI(compPhase === "ending");
                                 }
                                 if (collabChannel && collabChannel.state === "joined") {
-                                    collabSend("duel-sync-request", { peerId: collabSelfKey, ts: Date.now() });
+                                    const rejoinId = compPhase !== "idle" ? compId : local && local.id;
+                                    if (rejoinId) collabSend("duel-sync-request", { peerId: collabSelfKey, id: rejoinId, ts: Date.now() });
                                     if (compPhase !== "idle") {
                                         compZone = collabIsHost ? "L" : "R";
                                         paintZones();
@@ -18927,18 +19246,59 @@ window.onHideSwitch = function (sw) {
                         try { enabled = localStorage.getItem(SFX_KEY) !== "0"; } catch (_) {}
                         let audioCtx = null;
                         let lastUiSoundAt = 0;
-                        
-                        function getAudio() {
-                            if (!enabled) return null;
-                            const Ctx = window.AudioContext || window.webkitAudioContext;
-                            if (!Ctx) return null;
-                            try {
-                                if (!audioCtx) audioCtx = new Ctx();
-                                if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
-                                return audioCtx;
-                            } catch (_) { return null; }
+                        let audioUnlocked = false;
+                        let pendingSfx = null;
+                        let audioSetupIdleId = null;
+                        let audioSetupTimer = 0;
+
+                        function flushPendingSfx() {
+                            if (!pendingSfx || !audioCtx || (audioUnlocked && audioCtx.state !== "running")) return;
+                            const name = pendingSfx;
+                            pendingSfx = null;
+                            playSfx(name);
                         }
-                        
+
+                        function initializeAudio() {
+                            audioSetupIdleId = null;
+                            audioSetupTimer = 0;
+                            if (!enabled || audioCtx) return;
+                            const Ctx = window.AudioContext || window.webkitAudioContext;
+                            if (!Ctx) return;
+                            try {
+                                audioCtx = new Ctx();
+                                if (audioUnlocked && audioCtx.state === "suspended") {
+                                    audioCtx.resume().then(flushPendingSfx).catch(() => {});
+                                } else {
+                                    flushPendingSfx();
+                                }
+                            } catch (_) {}
+                        }
+
+                        function scheduleAudioSetup(immediate) {
+                            if (!enabled || audioCtx) return;
+                            if (immediate) {
+                                if (audioSetupIdleId !== null && typeof window.cancelIdleCallback === "function") {
+                                    window.cancelIdleCallback(audioSetupIdleId);
+                                }
+                                audioSetupIdleId = null;
+                                window.clearTimeout(audioSetupTimer);
+                                audioSetupTimer = window.setTimeout(initializeAudio, 120);
+                                return;
+                            }
+                            if (audioSetupIdleId !== null || audioSetupTimer) return;
+                            if (typeof window.requestIdleCallback === "function") {
+                                audioSetupIdleId = window.requestIdleCallback(initializeAudio, { timeout: 1500 });
+                            } else {
+                                audioSetupTimer = window.setTimeout(initializeAudio, 500);
+                            }
+                        }
+
+                        function getAudio() {
+                            if (!enabled || !audioCtx) return null;
+                            if (audioUnlocked && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+                            return audioCtx;
+                        }
+
                         function note(freq, start, duration, volume, wave) {
                             const ctx = getAudio();
                             if (!ctx) return;
@@ -18973,9 +19333,21 @@ window.onHideSwitch = function (sw) {
                         
                         function playSfx(name) {
                             if (!enabled) return;
+                            if (!audioCtx) {
+                                pendingSfx = name;
+                                scheduleAudioSetup(true);
+                                return;
+                            }
+                            if (audioUnlocked && audioCtx.state === "suspended") {
+                                pendingSfx = name;
+                                audioCtx.resume().then(flushPendingSfx).catch(() => {});
+                                return;
+                            }
                             const seq = patterns[name] || patterns.click;
                             seq.forEach(n => note(n[0], n[1], n[2], n[3], n[4]));
                         }
+
+                        scheduleAudioSetup(false);
                         window.playStudioSfx = playSfx;
                         function syncOptionsToggle() {
                             const checkbox = document.getElementById("opt-sfx");
@@ -18983,6 +19355,7 @@ window.onHideSwitch = function (sw) {
                         }
                         window.setStudioSfxEnabled = function (value) {
                             enabled = !!value;
+                            if (!enabled) pendingSfx = null;
                             try { localStorage.setItem(SFX_KEY, enabled ? "1" : "0"); } catch (_) {}
                             syncOptionsToggle();
                             if (enabled) playSfx("toggle");
@@ -19020,7 +19393,7 @@ window.onHideSwitch = function (sw) {
                             const now = Date.now();
                             if (now - lastUiSoundAt < 45) return;
                             lastUiSoundAt = now;
-                            const text = ((target.getAttribute("aria-label") || target.title || target.innerText || target.textContent || "") + " " + (target.id || "") + " " + (target.className || "")).toLowerCase();
+                            const text = ((target.getAttribute("aria-label") || target.title || target.textContent || "") + " " + (target.id || "") + " " + (target.className || "")).toLowerCase();
                             if (/undo/.test(text)) playSfx("undo");
                             else if (/redo/.test(text)) playSfx("redo");
                             else if (/tool-btn|shape-btn|brush|eraser|fill|eyedropper|hand|pen/.test(text)) playSfx("tool");
@@ -19111,7 +19484,13 @@ window.onHideSwitch = function (sw) {
                         if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watchToast, { once: true });
                         
                         
-                        const unlock = () => { getAudio(); document.removeEventListener("pointerdown", unlock, true); document.removeEventListener("keydown", unlock, true); };
+                        const unlock = () => {
+                            audioUnlocked = true;
+                            if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().then(flushPendingSfx).catch(() => {});
+                            else if (!audioCtx) scheduleAudioSetup(false);
+                            document.removeEventListener("pointerdown", unlock, true);
+                            document.removeEventListener("keydown", unlock, true);
+                        };
                         document.addEventListener("pointerdown", unlock, true);
                         document.addEventListener("keydown", unlock, true);
                     })();

@@ -806,8 +806,34 @@ transition: all .2s ease; z-index: 500; max-width: calc(100vw - 24px); text-alig
 .view.active, .modal-box, .confirm-box, .nickname-card { animation: none; }
 }
 
-.whats-new-box { gap: 16px; }
-.whats-new-box p { color: var(--muted); font-size: 14px; line-height: 1.55; white-space: pre-line; }
+#whats-new-modal { align-items: center; padding: 16px; }
+#whats-new-modal .whats-new-box {
+box-sizing: border-box; width: min(100%, 520px); max-width: 520px;
+max-height: min(calc(100dvh - 32px), 760px); padding: 18px; border-radius: 18px;
+display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 12px; overflow: hidden;
+}
+#whats-new-copy {
+min-height: 0; margin: 0; overflow-y: auto; overscroll-behavior: contain;
+padding: 4px 2px; color: var(--muted); font-size: 14px; line-height: 1.55; white-space: pre-line;
+}
+#whats-new-modal .whats-new-box > button { position: sticky; bottom: 0; margin-top: 2px; }
+
+#update-catalog-modal { align-items: center; padding: 16px; }
+#update-catalog-modal .update-catalog-box {
+box-sizing: border-box; width: min(100%, 620px); max-width: 620px;
+max-height: min(calc(100dvh - 32px), 800px); padding: 18px; border-radius: 18px;
+display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden;
+}
+.update-catalog-content {
+min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid;
+align-content: start; gap: 12px; padding: 2px 2px 8px;
+}
+.update-catalog-entry {
+padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--soft);
+}
+.update-catalog-entry h4 { margin: 0 0 8px; color: var(--ink); font-size: 12px; font-weight: 900; letter-spacing: .035em; }
+.update-catalog-entry ul { display: grid; gap: 7px; margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.update-catalog-modal .update-catalog-box > button:last-child { position: sticky; bottom: 0; }
 
 body.focus-mode {
 --top: 0px;
@@ -2288,9 +2314,10 @@ TEAM ROOM CODE AND RENDERING CONTROLS
 .tm-code-row .tm-btn{box-sizing:border-box;flex:1 1 100%;width:100%;min-width:0;min-height:40px;justify-content:center;white-space:normal}
 .tm-code-note{font-size:11px;color:var(--muted,#64748b);line-height:1.4}
 #collab-room-code-display{box-sizing:border-box;flex:1 1 100%!important;width:100%;min-width:0;padding:11px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;color:#0f172a;font:800 13px/1.6 ui-monospace,monospace;letter-spacing:.055em;overflow-wrap:anywhere;word-break:break-word;min-height:42px}
-#tm-team-code-panel{box-sizing:border-box;width:100%;min-width:0;overflow:hidden}
+#tm-team-code-panel{box-sizing:border-box;width:100%;min-width:0;overflow:hidden;container-type:inline-size}
 #tm-team-code-panel *{max-width:100%}
 @media(min-width:700px){#tm-team-code-panel .tm-code-row{flex-wrap:nowrap}#tm-team-code-panel .tm-code-row input{flex:1 1 auto;width:1%}#tm-team-code-panel .tm-code-row .tm-btn{flex:0 0 auto;width:auto}}
+@container (max-width: 360px){#tm-team-code-panel .tm-code-row{flex-wrap:wrap!important}#tm-team-code-panel .tm-code-row .tm-btn{flex:1 1 100%!important;width:100%!important}#tm-team-code-panel #collab-room-code-display{flex:1 1 100%!important;width:100%!important}}
 #collab-qr-card.tm-qr{padding:8px 0;background:transparent;border:0;box-shadow:none;gap:0}
 #collab-qr-open{display:inline-flex;border:0;padding:0;background:transparent;border-radius:12px;cursor:zoom-in;line-height:0;max-width:230px;width:100%}
 #collab-qr-open:focus-visible{outline:3px solid var(--accent,#2563eb);outline-offset:4px}
@@ -2396,6 +2423,18 @@ TEAM ROOM CODE AND RENDERING CONTROLS
         max-width: 100%;
         min-width: 0;
     }
+    #view-draw .studio-wrap.collab-view-side-by-side > .tool-dock {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .tool-dock .tool-btn {
+        width: 100%;
+        min-width: 0;
+        height: 48px;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .tool-dock .tool-btn span {
+        display: block;
+    }
     #view-draw .studio-wrap.collab-view-side-by-side .sheet-pane {
         box-sizing: border-box;
         width: 100%;
@@ -2449,4 +2488,79 @@ TEAM ROOM CODE AND RENDERING CONTROLS
     }
     #view-draw .studio-wrap.collab-view-side-by-side .draw-hud { order: 5; }
     #view-draw .studio-wrap.collab-view-side-by-side .sheet { order: 6; }
+}
+
+@media (orientation: landscape) and (min-width: 640px) and (max-width: 899px) {
+    #view-draw .studio-wrap.collab-view-side-by-side {
+        display: grid;
+        grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-rows: auto auto auto auto;
+        align-items: start;
+        gap: 8px;
+        width: 100%;
+        max-width: none;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .studio-bar {
+        grid-column: 2 / 4;
+        grid-row: 1;
+        width: 100%;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .tool-dock {
+        display: flex;
+        flex-direction: column;
+        grid-column: 1;
+        grid-row: 1 / 4;
+        width: 56px;
+        max-width: 56px;
+        min-width: 56px;
+        padding: 6px;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .tool-dock .tool-btn {
+        width: 42px;
+        height: 42px;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .tool-dock .tool-btn span {
+        display: none;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .draw-hud {
+        grid-column: 2 / 4;
+        grid-row: 2;
+        width: 100%;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .canvas-frame {
+        grid-column: 2;
+        grid-row: 3;
+        width: 100%;
+        min-width: 0;
+        height: auto;
+        aspect-ratio: 1;
+        margin: 0;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .collab-opponent-preview.is-side-by-side {
+        position: relative;
+        inset: auto;
+        grid-column: 3;
+        grid-row: 3;
+        width: 100%;
+        max-width: none;
+        height: auto;
+        aspect-ratio: 1;
+        padding: 8px;
+        display: block;
+        border-radius: 14px;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .collab-opponent-preview.is-side-by-side canvas {
+        position: absolute;
+        inset: 8px;
+        width: calc(100% - 16px);
+        height: calc(100% - 16px);
+        aspect-ratio: auto;
+        border-radius: 5px;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side > .sheet {
+        grid-column: 2 / 4;
+        grid-row: 4;
+        width: 100%;
+        max-width: 100%;
+    }
 }
