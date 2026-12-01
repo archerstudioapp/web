@@ -897,18 +897,29 @@ function preloadAllFonts() {
             });
         }
         
-        async function broadcastWallEntry(entry) {
-            if (!wallChannel || wallChannel.state !== "joined") return;
-            try {
-                const rawSize = JSON.stringify(entry).length;
-                await wallChannel.send({
-                    type: "broadcast",
-                    event: "new-tile",
-                    payload: (rawSize < 200000 && !(curEvent && curEvent.hidden && (entry.event || "") === curEvent.code))
-                    ? entry
-                    : { id: entry.id, author: entry.author, gx: entry.gx, gy: entry.gy, event: entry.event || "" }
+        function broadcastWallEvent(event, payload) {
+            const channel = wallChannel;
+            if (!channel) return Promise.resolve(false);
+            if (channel.state === "joined" && channel.socket &&
+                typeof channel.socket.isConnected === "function" && channel.socket.isConnected()) {
+                return channel.send({ type: "broadcast", event, payload }).then(result => result === "ok").catch(error => {
+                    console.error("Wall realtime broadcast failed:", event, error);
+                    return false;
                 });
-            } catch (e) {}
+            }
+            if (typeof channel.httpSend !== "function") return Promise.resolve(false);
+            return channel.httpSend(event, payload).then(result => result.success).catch(error => {
+                console.error("Wall REST broadcast failed:", event, error);
+                return false;
+            });
+        }
+
+        async function broadcastWallEntry(entry) {
+            const rawSize = JSON.stringify(entry).length;
+            const payload = rawSize < 200000 && !(curEvent && curEvent.hidden && (entry.event || "") === curEvent.code)
+                ? entry
+                : { id: entry.id, author: entry.author, gx: entry.gx, gy: entry.gy, event: entry.event || "" };
+            await broadcastWallEvent("new-tile", payload);
         }
         
         // =========================================================================
@@ -3248,8 +3259,11 @@ function preloadAllFonts() {
                 }
                 
                 function collabSend(event, payload) {
-                    if (!collabChannel || collabChannel.state !== "joined") return Promise.resolve(false);
-                    return collabChannel.send({ type: "broadcast", event, payload }).then(result => {
+                    const channel = collabChannel;
+                    if (!channel || channel.state !== "joined" ||
+                        !channel.socket || typeof channel.socket.isConnected !== "function" ||
+                        !channel.socket.isConnected()) return Promise.resolve(false);
+                    return channel.send({ type: "broadcast", event, payload }).then(result => {
                         if (result !== "ok") {
                             console.warn("Collaboration event was not delivered:", event, result);
                             return false;
@@ -3849,13 +3863,15 @@ function preloadAllFonts() {
                     if (isHost) ensureCollabSharedLayer();
                     setCollabRoomInUrl(roomId);
                     updateCollabUI("connecting", "Connecting to shared room…");
+                    let channel;
                     try {
-                        collabChannel = window.sbClient.channel("freedomwall-drawing-" + roomId, {
+                        channel = window.sbClient.channel("freedomwall-drawing-" + roomId, {
                             config: {
                                 broadcast: { self: false },
                                 presence: { key: collabSelfKey }
                             }
                         });
+                        collabChannel = channel;
                     } catch (error) {
                         console.error("Unable to create the Supabase collaboration channel.", error);
                         collabChannel = null;
@@ -3865,7 +3881,7 @@ function preloadAllFonts() {
                         return false;
                     }
                     renderCollabInviteQR();
-                    collabChannel
+                    channel
                     .on("presence", { event: "sync" }, updateCollabPresenceUI)
                     .on("broadcast", { event: "pointer" }, ({ payload }) => renderCollabCursor(payload))
                     .on("broadcast", { event: "pointer-request" }, () => {
@@ -3941,9 +3957,10 @@ function preloadAllFonts() {
                     })
                     .on("broadcast", { event: "collab-data-chunk" }, ({ payload }) => receiveCollabSnapshotChunk(payload))
                     .subscribe(async status => {
+                        if (collabChannel !== channel) return;
                         if (status === "SUBSCRIBED") {
                             try {
-                                await collabChannel.track({
+                                await channel.track({
                                     name: collabArtistName(),
                                     host: collabIsHost,
                                     joinedAt: Date.now(),
@@ -3951,7 +3968,9 @@ function preloadAllFonts() {
                                     ? Object.assign({ peerId: collabSelfKey, name: collabArtistName() }, collabLastPointer)
                                     : null
                                 });
+                                if (collabChannel !== channel) return;
                             } catch (error) {
+                                if (collabChannel !== channel) return;
                                 console.error("Unable to join the Supabase collaboration channel.", error);
                                 updateCollabUI("error", "Couldn't join the shared room");
                                 showToast("Couldn't join the shared room");
@@ -3961,7 +3980,7 @@ function preloadAllFonts() {
                             if (!collabIsHost) updateCollabUI("connected", "Connected · syncing shared drawing…");
                             clearInterval(collabPointerHeartbeatTimer);
                             collabPointerHeartbeatTimer = setInterval(() => {
-                                if (collabChannel && collabPointerKnown) collabSend("pointer", Object.assign({
+                                if (collabChannel === channel && collabPointerKnown) collabSend("pointer", Object.assign({
                                     peerId: collabSelfKey,
                                     name: collabArtistName()
                                 }, collabLastPointer));
@@ -3969,17 +3988,17 @@ function preloadAllFonts() {
                             collabChatJoined();
                             if (!collabIsHost) {
                                 setTimeout(() => {
-                                    if (collabChannel) collabSend("snapshot-request", { peerId: collabSelfKey });
+                                    if (collabChannel === channel) collabSend("snapshot-request", { peerId: collabSelfKey });
                                 }, 300);
                                 collabSyncTimer = setTimeout(() => {
-                                    if (collabChannel && !collabSyncReady) {
+                                    if (collabChannel === channel && !collabSyncReady) {
                                         showToast("The host's drawing could not be synced");
                                         leaveCollaboration(true);
                                     }
                                 }, 15000);
                                 setTimeout(() => {
-                                    if (!collabChannel || collabIsHost) return;
-                                    const present = Object.values(collabChannel.presenceState()).some(values =>
+                                    if (collabChannel !== channel || collabIsHost) return;
+                                    const present = Object.values(channel.presenceState()).some(values =>
                                         (Array.isArray(values) ? values : [values]).some(meta => meta && meta.host)
                                     );
                                     if (!present) {
@@ -7214,8 +7233,8 @@ function preloadAllFonts() {
                                     myReactions[id] = [...m];
                                     reactTouched[id] = Date.now();
                                     updateReactBar(); updateTilePill(id);
-                                    if (wallChannel && wallChannel.state === "joined" && !reactIdBusy(id, key)) {
-                                        wallChannel.send({ type: "broadcast", event: "reaction", payload: { id, counts: reactions[id] } });
+                                    if (wallChannel && !reactIdBusy(id, key)) {
+                                        broadcastWallEvent("reaction", { id, counts: reactions[id] });
                                     }
                                 }
                             }
@@ -11245,11 +11264,7 @@ async function setEventHidden(hide) {
             curEvent = Object.assign({}, curEvent, j.event);
             lsSet(LS_EVENT, curEvent);
         }
-        try {
-            if (wallChannel && wallChannel.state === "joined") {
-                wallChannel.send({ type: "broadcast", event: "event-visibility", payload: { code: code, hidden: !!hide } });
-            }
-        } catch (e) {}
+        broadcastWallEvent("event-visibility", { code: code, hidden: !!hide });
         applyEventUI();
         showToast(hide ? "Arts hidden · guests see the closed curtain 🎭" : "Arts revealed 🎉");
         haptic(12);
@@ -13821,7 +13836,7 @@ window.onHideSwitch = function (sw) {
             const $ = id => document.getElementById(id);
             const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
             const sleep = ms => new Promise(r => setTimeout(r, ms));
-            function safe(fn) { try { return fn(); } catch (e) { console.error("ARTcher patch v5:", e); } }
+            function safe(fn) { try { return fn(); } catch (e) {} }
             function hook(name, make) {
                 const orig = window[name];
                 if (typeof orig !== "function") { console.warn("ARTcher patch v5: missing function " + name); return; }
@@ -17729,7 +17744,7 @@ window.onHideSwitch = function (sw) {
                     (function () {
                         if (window.__artcherV8) return;
                         window.__artcherV8 = true;
-                        var guard = function (fn) { try { return fn(); } catch (e) { console.error("ARTcher patch v8:", e); } };
+                        var guard = function (fn) { try { return fn(); } catch (e) { return undefined; } };
                         
                         
                         guard(function () {
@@ -17867,7 +17882,7 @@ window.onHideSwitch = function (sw) {
                                 if (!o && document.body.classList.contains("dr-side-on")) { document.body.classList.remove("dr-side-on"); resetCanvas(); }
                             }).observe(document.body, { childList: true });
                         });
-                        console.log("ARTcher patch v8 active");
+
                         var rz = 0;
                         window.addEventListener("resize", function () {
                             cancelAnimationFrame(rz);
@@ -18634,16 +18649,6 @@ window.onHideSwitch = function (sw) {
                                         id: id
                                     });
                                 }
-                                if (typeof collabChannel !== "undefined" && collabChannel && typeof collabChannel.send === "function") {
-                                    collabChannel.send({
-                                        type: "broadcast",
-                                        event: "comp-already-posted",
-                                        payload: {
-                                            peerId: typeof collabSelfKey !== "undefined" ? collabSelfKey : "",
-                                            id: id
-                                        }
-                                    });
-                                }
                             } catch (_) {}
                         }
                         
@@ -18992,20 +18997,6 @@ window.onHideSwitch = function (sw) {
                                     name: typeof collabArtistName === "function" ? collabArtistName() : "",
                                     message: msg
                                 });
-                                try {
-                                    if (typeof collabChannel !== "undefined" && collabChannel && typeof collabChannel.send === "function") {
-                                        collabChannel.send({
-                                            type: "broadcast",
-                                            event: "duel-peer-left",
-                                            payload: {
-                                                peerId: typeof collabSelfKey !== "undefined" ? collabSelfKey : "",
-                                                id: compId,
-                                                name: typeof collabArtistName === "function" ? collabArtistName() : "",
-                                                message: msg
-                                            }
-                                        });
-                                    }
-                                } catch (_) {}
                             }
                             if (wasActive && typeof compEnd === "function") compEnd();
                             saveDuelSnapshot();
@@ -19226,13 +19217,19 @@ window.onHideSwitch = function (sw) {
                         return nativeScheme ? "artcher://open?" + q : location.origin + location.pathname + (q ? "?" + q : "");
                     };
                     
+                    let nativeDeepLinkWarningLogged = false;
                     function consumeNative() {
                         try {
                             if (window.Android && typeof window.Android.consumePendingDeepLink === "function") {
                                 const link = window.Android.consumePendingDeepLink();
                                 if (link) handle(link);
                             }
-                        } catch (e) { console.error("consumePendingDeepLink failed.", e); }
+                        } catch (error) {
+                            if (!nativeDeepLinkWarningLogged) {
+                                nativeDeepLinkWarningLogged = true;
+                                console.warn("Android deep-link bridge failed; URL-based links remain active and native links will be retried.", error);
+                            }
+                        }
                     }
                     
                     document.addEventListener("visibilitychange", () => { if (!document.hidden) consumeNative(); });
@@ -19562,9 +19559,6 @@ window.onHideSwitch = function (sw) {
                             };
                             if (typeof collabSend === "function" && typeof collabChannel !== "undefined" && collabChannel) {
                                 collabSend("comp-force-clear", payload);
-                            }
-                            if (typeof collabChannel !== "undefined" && collabChannel && typeof collabChannel.send === "function") {
-                                collabChannel.send({ type: "broadcast", event: "comp-force-clear", payload });
                             }
                         } catch (_) {}
                     }

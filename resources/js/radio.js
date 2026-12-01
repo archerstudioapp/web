@@ -1,61 +1,245 @@
 /* Radio Mode, playback, native bridge, and diagnostics. */
 const appDiagnostics = [];
-const APP_DIAGNOSTICS_LIMIT = 100;
+const APP_DIAGNOSTICS_LIMIT = 250;
+const APP_DIAGNOSTIC_ENTRY_LIMIT = 6000;
+const APP_DIAGNOSTICS_STORAGE_KEY = "archerstudio_app_diagnostics_v2";
+let appDiagnosticsPersistTimer = 0;
+let appDiagnosticsStorageAvailable = true;
+let appDiagnosticsStorageWarningShown = false;
+let appDiagnosticsStorageInitError = null;
+
+try {
+    const saved = sessionStorage.getItem(APP_DIAGNOSTICS_STORAGE_KEY);
+    if (saved) {
+        const savedDiagnostics = JSON.parse(saved);
+        if (Array.isArray(savedDiagnostics)) {
+            appDiagnostics.push(...savedDiagnostics.filter(entry => typeof entry === "string").slice(-APP_DIAGNOSTICS_LIMIT));
+        }
+    }
+} catch (error) {
+    appDiagnosticsStorageInitError = error;
+    try {
+        sessionStorage.removeItem(APP_DIAGNOSTICS_STORAGE_KEY);
+    } catch (storageError) {
+        appDiagnosticsStorageAvailable = false;
+        appDiagnosticsStorageInitError = storageError;
+    }
+}
+
+function isSensitiveDiagnosticKey(key) {
+    return /^(authorization|password|passcode|access[_-]?token|refresh[_-]?token|api[_-]?key|anon[_-]?key|secret|email|room[_-]?code|invite[_-]?code|host[_-]?token)$/i.test(String(key || ""));
+}
+
+function redactDiagnosticText(value) {
+    return String(value)
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
+    .replace(/(["']?(?:authorization|password|passcode|access[_-]?token|refresh[_-]?token|api[_-]?key|anon[_-]?key|secret|email|room[_-]?code|invite[_-]?code|host[_-]?token)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^,\s}&]+)/gi, "$1[REDACTED]")
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[REDACTED_EMAIL]")
+    .replace(/\b[A-F0-9]{32}\b/gi, "[REDACTED_ROOM_CODE]")
+    .replace(/https?:\/\/[^\s"'<>]+/g, value => {
+        const trailing = value.match(/[),.;]+$/);
+        const suffix = trailing ? trailing[0] : "";
+        const candidate = suffix ? value.slice(0, -suffix.length) : value;
+        try {
+            const url = new URL(candidate);
+            return `${url.origin}${url.pathname}${url.search || url.hash ? "?[redacted]" : ""}${suffix}`;
+        } catch (error) {
+            return value;
+        }
+    });
+}
 
 function formatDiagnosticValue(value) {
-    if (value instanceof Error) return value.stack || `${value.name}: ${value.message}`;
-    if (typeof value === "string") return value;
+    if (typeof value === "string") return redactDiagnosticText(value);
     try {
-        return JSON.stringify(value);
+        const seen = new WeakSet();
+        const serialized = JSON.stringify(value, (key, item) => {
+            if (isSensitiveDiagnosticKey(key)) return "[REDACTED]";
+            if (item instanceof Error) {
+                const details = { name: item.name, message: item.message, stack: item.stack };
+                if (item.cause !== undefined) details.cause = item.cause;
+                if (item.errors !== undefined) details.errors = item.errors;
+                return details;
+            }
+            if (typeof item === "bigint") return `${item}n`;
+            if (typeof item === "function") return `[Function ${item.name || "anonymous"}]`;
+            if (item && typeof item === "object") {
+                if (seen.has(item)) return "[Circular]";
+                seen.add(item);
+            }
+            return item;
+        }, 2);
+        return redactDiagnosticText(serialized === undefined ? String(value) : serialized);
     } catch (error) {
-        return String(value);
+        return redactDiagnosticText(String(value));
     }
 }
 
 function renderAppDiagnostics() {
     const output = document.getElementById("app-diagnostics-log");
-    if (!output) return;
+    if (!output || output.hidden) return;
     output.textContent = appDiagnostics.length
     ? appDiagnostics.join("\n")
     : "No diagnostics recorded yet.";
     output.scrollTop = output.scrollHeight;
 }
 
-function logAppDiagnostic(level, ...values) {
-    const message = values.map(formatDiagnosticValue).join(" ")
-    .replace(/https?:\/\/[^\s"'<>]+/g, value => {
+function scheduleAppDiagnosticsPersistence() {
+    if (!appDiagnosticsStorageAvailable || appDiagnosticsPersistTimer) return;
+    appDiagnosticsPersistTimer = window.setTimeout(() => {
+        appDiagnosticsPersistTimer = 0;
         try {
-            const url = new URL(value);
-            return `${url.origin}${url.pathname}${url.search ? "?[query]" : ""}`;
+            sessionStorage.setItem(APP_DIAGNOSTICS_STORAGE_KEY, JSON.stringify(appDiagnostics));
         } catch (error) {
-            return value;
+            appDiagnosticsStorageAvailable = false;
+            if (!appDiagnosticsStorageWarningShown) {
+                appDiagnosticsStorageWarningShown = true;
+                appDiagnostics.push(`[${new Date().toISOString()}] WARN: Could not persist app logs in this tab: ${formatDiagnosticValue(error)}`);
+                if (appDiagnostics.length > APP_DIAGNOSTICS_LIMIT) appDiagnostics.shift();
+                renderAppDiagnostics();
+            }
         }
-    })
-    .slice(0, 1800);
-    appDiagnostics.push(`[${new Date().toLocaleTimeString()}] ${String(level).toUpperCase()}: ${message}`);
-    if (appDiagnostics.length > APP_DIAGNOSTICS_LIMIT) appDiagnostics.shift();
-    renderAppDiagnostics();
+    }, 250);
 }
 
+function diagnosticCallsite() {
+    const stack = new Error().stack;
+    return stack ? stack.split("\n").slice(3, 10).join("\n") : "";
+}
+
+function logAppDiagnostic(level, ...values) {
+    const severity = String(level || "info").toUpperCase();
+    const details = values.map(formatDiagnosticValue).join(" ");
+    const callsite = /^(ERROR|WARN)$/.test(severity) ? diagnosticCallsite() : "";
+    const entry = `[${new Date().toISOString()}] ${severity}: ${details}${callsite ? `\nCall site:\n${redactDiagnosticText(callsite)}` : ""}`
+    .slice(0, APP_DIAGNOSTIC_ENTRY_LIMIT);
+    appDiagnostics.push(entry);
+    if (appDiagnostics.length > APP_DIAGNOSTICS_LIMIT) appDiagnostics.shift();
+    renderAppDiagnostics();
+    scheduleAppDiagnosticsPersistence();
+}
+
+window.logAppDiagnostic = logAppDiagnostic;
+window.reportAppError = function (context, error, details) {
+    logAppDiagnostic("error", context || "Application error", details || "", error);
+};
+
 ["log", "info", "debug", "warn", "error"].forEach(level => {
-    if (typeof console[level] !== "function") return;
+    if (typeof console[level] !== "function" || console[level].__appDiagnosticsWrapped) return;
     const original = console[level].bind(console);
-    console[level] = (...values) => {
+    const wrapped = (...values) => {
         original(...values);
-        logAppDiagnostic(level, ...values);
+        try {
+            logAppDiagnostic(level, ...values);
+        } catch (error) {
+            original("Application diagnostics recorder failed.", error);
+        }
     };
+    wrapped.__appDiagnosticsWrapped = true;
+    console[level] = wrapped;
 });
 
+if (typeof console.assert === "function" && !console.assert.__appDiagnosticsWrapped) {
+    const originalAssert = console.assert.bind(console);
+    const wrappedAssert = (condition, ...values) => {
+        originalAssert(condition, ...values);
+        if (!condition) logAppDiagnostic("error", "Console assertion failed", ...values);
+    };
+    wrappedAssert.__appDiagnosticsWrapped = true;
+    console.assert = wrappedAssert;
+}
+
 window.addEventListener("error", event => {
-    logAppDiagnostic("error", event.message || "Uncaught application error", event.filename, event.lineno);
+    logAppDiagnostic("error", "Uncaught JavaScript error", {
+        message: event.message || "Uncaught application error",
+        source: event.filename || "",
+        line: event.lineno || 0,
+        column: event.colno || 0,
+        error: event.error || null
+    });
 });
+
+document.addEventListener("error", event => {
+    const target = event.target;
+    if (!target || target === window) return;
+    logAppDiagnostic("error", "Resource failed to load", {
+        tag: target.tagName || "unknown",
+        id: target.id || "",
+        url: target.src || target.href || ""
+    });
+}, true);
+
 window.addEventListener("unhandledrejection", event => {
     logAppDiagnostic("error", "Unhandled promise rejection", event.reason);
 });
 
+document.addEventListener("securitypolicyviolation", event => {
+    logAppDiagnostic("warn", "Content security policy violation", {
+        directive: event.effectiveDirective,
+        blockedURI: event.blockedURI,
+        source: event.sourceFile,
+        line: event.lineNumber
+    });
+});
+
+function diagnosticRequestInfo(input, init) {
+    const rawUrl = typeof input === "string" ? input : input && input.url;
+    const method = init && init.method || input && input.method || "GET";
+    let url = String(rawUrl || "");
+    try {
+        const parsed = new URL(url, location.href);
+        url = `${parsed.origin}${parsed.pathname}${parsed.search ? "?[redacted]" : ""}`;
+    } catch (error) {
+        url = redactDiagnosticText(url);
+    }
+    return { method: String(method).toUpperCase(), url };
+}
+
+if (typeof window.fetch === "function" && !window.fetch.__appDiagnosticsWrapped) {
+    const originalFetch = window.fetch;
+    const diagnosticFetch = function (input, init) {
+        const request = diagnosticRequestInfo(input, init);
+        const startedAt = Date.now();
+        let pending;
+        try {
+            pending = originalFetch.apply(this, arguments);
+        } catch (error) {
+            logAppDiagnostic("error", "Fetch threw before starting", Object.assign({}, request, { error }));
+            throw error;
+        }
+        return Promise.resolve(pending).then(response => {
+            if (!response.ok) {
+                logAppDiagnostic(response.status >= 500 ? "error" : "warn", "Fetch returned an HTTP error", Object.assign({}, request, {
+                    status: response.status,
+                    statusText: response.statusText,
+                    durationMs: Date.now() - startedAt
+                }));
+            }
+            return response;
+        }, error => {
+            logAppDiagnostic("error", "Fetch request failed", Object.assign({}, request, {
+                durationMs: Date.now() - startedAt,
+                error
+            }));
+            throw error;
+        });
+    };
+    diagnosticFetch.__appDiagnosticsWrapped = true;
+    window.fetch = diagnosticFetch;
+}
+
+if (appDiagnosticsStorageInitError) {
+    logAppDiagnostic("warn", "Could not restore previous app logs from this tab", appDiagnosticsStorageInitError);
+}
+
 function clearAppDiagnostics() {
     appDiagnostics.length = 0;
     renderAppDiagnostics();
+    try {
+        sessionStorage.removeItem(APP_DIAGNOSTICS_STORAGE_KEY);
+    } catch (error) {
+        logAppDiagnostic("warn", "Could not clear persisted app logs", error);
+    }
 }
 
 function toggleAppDiagnostics() {
@@ -66,6 +250,7 @@ function toggleAppDiagnostics() {
     output.hidden = isExpanded;
     toggle.setAttribute("aria-expanded", String(!isExpanded));
     toggle.textContent = isExpanded ? "Show logs" : "Hide logs";
+    if (!isExpanded) renderAppDiagnostics();
 }
 
 function copyAppDiagnostics() {
@@ -87,11 +272,17 @@ function copyAppDiagnostics() {
     input.style.opacity = "0";
     document.body.appendChild(input);
     input.select();
-    const copied = document.execCommand("copy");
-    input.remove();
-    if (copied) showToast("Diagnostics copied");
-    else {
-        logAppDiagnostic("warn", "Clipboard copy is unavailable in this browser");
+    try {
+        const copied = document.execCommand("copy");
+        input.remove();
+        if (copied) showToast("Diagnostics copied");
+        else {
+            logAppDiagnostic("warn", "Clipboard copy is unavailable in this browser");
+            showToast("Could not copy diagnostics");
+        }
+    } catch (error) {
+        input.remove();
+        logAppDiagnostic("error", "Fallback diagnostics copy failed", error);
         showToast("Could not copy diagnostics");
     }
 }

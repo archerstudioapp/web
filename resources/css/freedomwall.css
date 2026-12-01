@@ -760,9 +760,9 @@ font-size: 19px; cursor: pointer; transition: background .12s, color .12s;
 .diagnostics-heading small { display: block; color: var(--muted); font-size: 10px; line-height: 1.4; }
 .diagnostics-actions { display: flex; flex: 0 0 auto; gap: 6px; }
 #app-diagnostics-log {
-max-height: 220px; overflow: auto; margin: 0 12px 12px; padding: 10px;
+max-height: min(52dvh, 480px); overflow: auto; margin: 0 12px 12px; padding: 10px;
 border: 1px solid #263449; border-radius: 10px; background: #0f172a; color: #dbeafe;
-font: 10px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
 white-space: pre-wrap; overflow-wrap: anywhere; overscroll-behavior: contain;
 }
 .radio-access-btn.is-playing { background: var(--accent-soft); color: var(--accent); }
