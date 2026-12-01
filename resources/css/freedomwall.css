@@ -2387,6 +2387,32 @@ TEAM ROOM CODE AND RENDERING CONTROLS
         flex-direction: column;
         align-items: center;
     }
+    #view-draw .studio-wrap.collab-view-side-by-side > .studio-bar,
+    #view-draw .studio-wrap.collab-view-side-by-side > .tool-dock,
+    #view-draw .studio-wrap.collab-view-side-by-side > .draw-hud,
+    #view-draw .studio-wrap.collab-view-side-by-side > .sheet {
+        box-sizing: border-box;
+        width: min(100%, var(--cvw));
+        max-width: 100%;
+        min-width: 0;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .sheet-pane {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .tm-wrap {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+    #view-draw .studio-wrap.collab-view-side-by-side .tm-wrap > *,
+    #view-draw .studio-wrap.collab-view-side-by-side .collab-layout-option label span {
+        max-width: 100%;
+        min-width: 0;
+    }
     #view-draw .studio-wrap.collab-view-side-by-side .studio-bar { order: 1; }
     #view-draw .studio-wrap.collab-view-side-by-side .tool-dock { order: 2; }
     #view-draw .studio-wrap.collab-view-side-by-side .canvas-frame { order: 3; }

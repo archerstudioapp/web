@@ -3102,7 +3102,7 @@ function preloadAllFonts() {
                     }
                     if (note) {
                         note.textContent = collabSideBySideCanvas
-                            ? (collabIsHost ? "Enabled. Team posts combine both artists' drawings side-by-side." : "Enabled by the host. Team posts combine both artists' drawings side-by-side.")
+                            ? (collabIsHost ? "Enabled. Each artist's separate post will be placed side-by-side." : "Enabled by the host. Each artist's separate post will be placed side-by-side.")
                             : (collabIsHost ? "Off. Team posts keep the current canvas layout." : "The host can enable the side-by-side layout.");
                     }
                     scheduleSideBySidePreview();
@@ -9353,7 +9353,7 @@ function preloadAllFonts() {
                                                     '</div>' +
                                                     '<div class="collab-layout-option" id="collab-layout-option" hidden>' +
                                                     '<label><input type="checkbox" id="collab-side-by-side-toggle" onchange="setCollabSideBySideCanvas(this.checked)" />' +
-                                                    '<span><strong>Post both drawings side-by-side</strong><small>Combine both artists\' drawings into one editable Team post.</small></span></label>' +
+                                                    '<span><strong>Post both drawings side-by-side</strong><small>Keep each artist\'s canvas as a separate editable post.</small></span></label>' +
                                                     '<p class="collab-layout-note" id="collab-layout-note" aria-live="polite"></p>' +
                                                     '</div>' +
                                                     '<div id="collab-invite" hidden>' +
