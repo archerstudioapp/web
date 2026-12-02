@@ -47,7 +47,7 @@ if (typeof window.showInviteModal !== "function") {
 }
 var showInviteModal = window.showInviteModal;
 
-const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbx0yXSNWkVCPjNGn9fFT4HRkKLgh7CJnNek604Be08n-oY3PaEDJZIapCGZlvxrvJE/exec";
+const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxfnatv0yl4Oo6DhgYpEdEUJ0CuvGmFFecLNq3mQ-r70bN983kmImIi2u7zhh3aC5BmJA/exec";
 const SUPABASE_URL = "https://hfxwmkrgmiftwdikouzj.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_gy8Ly-OisNJ9aQZkrZnojA_P5oQ8Vte";
 
@@ -55,7 +55,7 @@ var focusLinkRequested = new URLSearchParams(window.location.search).get("focus"
 var focusModeActive = false;
 var pendingWhatsNew = null;
 
-const LOGO_PATH = "../resources/image/logo/archer.png";
+const LOGO_PATH = "./image/logo/archer.png";
 const AUTO_UPLOAD = true;
 
 const LS_QUEUE = "fw_pending_v1";
@@ -9995,7 +9995,7 @@ note.innerHTML = '<span>🔒</span><div><strong>Posting is disabled</strong>' +
                                                             try { collabApplyGuestUI(); } catch (e) {}
                                                         })();
                                                         
-                                                        const APK_DOWNLOAD_URL = "download/ARTcher-v1.11.apk";
+                                                        const APK_DOWNLOAD_URL = "download/ARTcher-v1.28.apk";
                                                         const LS_APK_DISMISSED = "fw_apk_prompt_dismissed_v1";
                                                         
                                                         function isRunningInsideAppOrPWA() {
@@ -12660,6 +12660,28 @@ window.onHideSwitch = function (sw) {
     if (!deviceId) { deviceId = "d_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); lsSet(LS_DEV, deviceId); }
     
     function hasPush() { return typeof window.AndroidPush !== "undefined" && window.AndroidPush !== null; }
+    var notificationWorker = null;
+    function registerNotificationWorker() {
+        if (!("serviceWorker" in navigator)) return Promise.resolve(null);
+        if (!notificationWorker) {
+            notificationWorker = navigator.serviceWorker.register("./service-worker.js")
+                .then(function (registration) {
+                    navigator.serviceWorker.addEventListener("message", function (event) {
+                        var data = event.data;
+                        if (data && data.type === "ARTCHER_NOTIFICATION_OPEN" && data.payload) {
+                            window.onNativeOpen(data.payload);
+                        }
+                    });
+                    return registration;
+                })
+                .catch(function (error) {
+                    notificationWorker = null;
+                    console.warn("Notification service worker registration failed.", error);
+                    return null;
+                });
+        }
+        return notificationWorker;
+    }
     function userKey() { return (userProfile && userProfile.userKey) || voterId; }
     function myName() { return (userProfile && !userProfile.anonymous && userProfile.name) ? userProfile.name : ""; }
     function gasGet(params) {
@@ -13080,10 +13102,22 @@ window.onHideSwitch = function (sw) {
                     window.AndroidPush.showLocal(n.title || "ARTcher", n.body || "", JSON.stringify(n));
                     return;
                 }
-                if (document.hidden && "Notification" in window && Notification.permission === "granted") {
-                    new Notification(n.title || "ARTcher", { body: n.body || "" });
-                }
-            } catch (e) {}
+                if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+                registerNotificationWorker().then(function (registration) {
+                    var options = {
+                        body: n.body || "",
+                        icon: "./image/logo/archer.png",
+                        tag: String(n.id || "artcher-notification"),
+                        data: { payload: n }
+                    };
+                    if (registration) return registration.showNotification(n.title || "ARTcher", options);
+                    return new Notification(n.title || "ARTcher", options);
+                }).catch(function (error) {
+                    console.warn("Could not display notification.", error);
+                });
+            } catch (e) {
+                console.warn("Could not display notification.", e);
+            }
         }
         
         function announce(n) {
@@ -13146,12 +13180,12 @@ window.onHideSwitch = function (sw) {
         }
         
         var regTimer = 0;
-        function registerDevice() {
+        function registerDevice(tokenOverride) {
             clearTimeout(regTimer);
             regTimer = setTimeout(function () {
                 if (!navigator.onLine) return;
-                var token = "";
-                try { if (hasPush() && window.AndroidPush.getToken) token = window.AndroidPush.getToken() || ""; } catch (e) {}
+                var token = typeof tokenOverride === "string" ? tokenOverride : "";
+                try { if (!token && hasPush() && window.AndroidPush.getToken) token = window.AndroidPush.getToken() || ""; } catch (e) {}
                 window.gasPost({
                     action: "fwRegisterDevice",
                     key: userKey(),
@@ -13163,7 +13197,7 @@ window.onHideSwitch = function (sw) {
                 }).catch(function () {});
             }, 600);
         }
-        window.onPushToken = function () { registerDevice(); };
+        window.onPushToken = function (token) { registerDevice(typeof token === "string" ? token : undefined); };
         
         function waitForEntry(id, ms) {
             return new Promise(function (res) {
@@ -13214,10 +13248,36 @@ window.onHideSwitch = function (sw) {
         }
         
         function askPermission() {
-            try {
-                if (hasPush() && window.AndroidPush.requestPermission) window.AndroidPush.requestPermission();
-                else if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
-            } catch (e) {}
+            if (hasPush()) {
+                try {
+                    if (window.AndroidPush.requestPermission) window.AndroidPush.requestPermission();
+                    showToast("Check your Android notification permission.");
+                } catch (e) {
+                    console.error("Android notification permission request failed.", e);
+                    showToast("Couldn't request Android notification permission.");
+                }
+                return;
+            }
+            if (!("Notification" in window)) {
+                showToast("Notifications aren't supported in this browser.");
+                return;
+            }
+            if (Notification.permission === "granted") {
+                showToast("Notifications are enabled.");
+                return;
+            }
+            if (Notification.permission === "denied") {
+                showToast("Notifications are blocked. Allow them in browser settings.");
+                return;
+            }
+            Notification.requestPermission().then(function (permission) {
+                showToast(permission === "granted"
+                    ? "Notifications enabled. Keep ARTcher open to receive browser alerts."
+                    : "Notification permission wasn't granted.");
+            }).catch(function (error) {
+                console.error("Browser notification permission request failed.", error);
+                showToast("Couldn't request browser notification permission.");
+            });
         }
         
         function fetchMine() {
@@ -13323,7 +13383,7 @@ window.onHideSwitch = function (sw) {
             sw("np-host", "New art in events I host", "When someone posts to your event") +
             sw("np-event", "Event updates", "Reveal, ending soon, archived") +
             sw("np-mile", "Milestones", "When a drawing reaches 5, 10, 25 reactions…") +
-            sw("np-push", "Push when the app is closed", hasPush() ? "Delivered through Firebase" : "Needs the Android app") +
+            sw("np-push", "Push when the app is closed", hasPush() ? "Delivered through Firebase" : "Browser alerts work while ARTcher is open; closed-app push needs the Android app") +
             '<button type="button" class="list-row" id="np-test"><span class="lead"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span>Send a test notification<small>Checks live and push delivery</small></span></span></button>';
             opt.parentNode.insertBefore(card, opt);
             [["np-on", "on"], ["np-react", "reactions"], ["np-host", "hostArt"], ["np-event", "eventUpdates"], ["np-mile", "milestones"], ["np-push", "push"]].forEach(function (p) {
@@ -13487,12 +13547,24 @@ window.onHideSwitch = function (sw) {
         }
         function boot() {
             buildAuth(); buildNotifUI(); buildMoreCards(); buildScopeUI(); buildShapeRotation();
+            registerNotificationWorker();
             if (!userProfile && !focusLinkRequested) { var old = $("nickname-overlay"); if (old) old.hidden = true; openAuth("login", false); }
             onKeyChanged();
             setInterval(function () { if (!document.hidden) pull(); }, 45000);
             document.addEventListener("visibilitychange", function () { if (!document.hidden) { pull(); checkPendingOpen(); } });
             window.addEventListener("online", function () { pull(); registerDevice(); });
             checkPendingOpen();
+            var notificationParam = new URLSearchParams(location.search).get("notif");
+            if (notificationParam) {
+                try {
+                    window.onNativeOpen(decodeURIComponent(notificationParam));
+                    var cleanUrl = new URL(location.href);
+                    cleanUrl.searchParams.delete("notif");
+                    history.replaceState(null, "", cleanUrl.href);
+                } catch (error) {
+                    console.warn("Could not open notification link.", error);
+                }
+            }
             window.setTimeout(function () { window.maybePromptTutorial(); }, 1500);
         }
         boot();

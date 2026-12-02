@@ -14,13 +14,13 @@
     
     <meta property="og:title" content="ARCHERSTUDIO — The ARTcher" />
     <meta property="og:description" content="Draw on your own tile and watch it replay on the shared wall." />
-    <meta property="og:image" content="https://archerstudioapp.github.io/web/resources/image/banner/freedom.png" />
+    <meta property="og:image" content="https://archerstudioapp.github.io/web/artcher/image/banner/freedom.png" />
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&family=Playfair+Display:wght@700;900&family=Press+Start+2P&family=Lobster&family=Pacifico&family=Dancing+Script:wght@700&family=Satisfy&family=Permanent+Marker&family=Gloria+Hallelujah&family=Shadows+Into+Light&family=Bebas+Neue&family=Bangers&family=Righteous&family=Fredoka:wght@600&family=Abril+Fatface&family=Special+Elite&family=Orbitron:wght@700&family=Creepster&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <link rel="stylesheet" href="../resources/css/freedomwall.css?v=1.0.71" />
+    <link rel="stylesheet" href="./css/freedomwall.css?v=1.0.71" />
 </head>
 <body>
     
@@ -140,7 +140,7 @@
                     </div>
                 </div>
                 <div class="apk-prompt-actions">
-                    <a class="btn btn-accent btn-sm" id="apk-prompt-link" href="../resources/app/ARTcher.apk" download onclick="trackApkDownload()">APK</a>
+                    <a class="btn btn-accent btn-sm" id="apk-prompt-link" href="./download/ARTcher-v1.28.apk" download onclick="trackApkDownload()">APK</a>
                     <button type="button" class="apk-dismiss-btn" onclick="dismissApkPrompt()" title="Not now" aria-label="Dismiss app download prompt">&times;</button>
                 </div>
             </div>
@@ -491,7 +491,7 @@
         <div class="curtain-panel left"></div>
         <div class="curtain-panel right"></div>
         <div class="curtain-emblem">
-            <img src="../resources/image/logo/archer.png" alt="" onerror="this.style.display='none'">
+            <img src="./image/logo/archer.png" alt="" onerror="this.style.display='none'">
             <div class="curtain-name">THE ARTcher</div>
             <div class="curtain-sub">ARCHERSTUDIO</div>
             <div class="curtain-event" id="curtain-event-name"></div>
@@ -502,7 +502,7 @@
         <canvas id="wall-canvas"></canvas>
         <div id="wall-stage">
             <div class="center-monument" id="center-monument">
-                <img src="../resources/image/logo/archer.png" alt="Event Logo" onerror="this.style.display='none'">
+                <img src="./image/logo/archer.png" alt="Event Logo" onerror="this.style.display='none'">
                 <div class="center-event-title">THE ARTcher</div>
                 <div class="center-event-sub">ARCHERSTUDIO</div>
             </div>
@@ -783,7 +783,7 @@
         </div>
         <div class="card" id="more-apk-card" hidden>
             <div class="card-head">Android App</div>
-            <a class="list-row" id="more-apk-link" href="../resources/app/ARTcher-v1.11.apk" download onclick="trackApkDownload()" style="text-decoration:none;">
+            <a class="list-row" id="more-apk-link" href="./download/ARTcher-v1.28.apk" download onclick="trackApkDownload()" style="text-decoration:none;">
                 <span class="lead">
                     <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
                     <span>Download Android App (.apk)<small>Faster offline drawing</small></span>
@@ -1225,9 +1225,9 @@
     </section>
 </div>
 
-<script src="../resources/js/qrcode-generator.js?v=1.0.66"></script>
-<script src="../resources/js/radio.js?v=1.0.71"></script>
-<script src="../resources/js/freedom.js?v=1.0.70">
+<script src="./js/qrcode-generator.js?v=1.0.66"></script>
+<script src="./js/radio.js?v=1.0.71"></script>
+<script src="./js/freedom.js?v=1.0.70">
 
 </script>
 
