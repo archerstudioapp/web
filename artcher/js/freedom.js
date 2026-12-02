@@ -6466,7 +6466,7 @@ function preloadAllFonts() {
                         uploading = true;
                         setUploadUI();
                         const total = pending.length;
-                        let done = 0, dropped = 0;
+                        let done = 0, uploaded = 0, dropped = 0;
                         let uploadError = null;
                         const snaps = {};
                         
@@ -6549,6 +6549,7 @@ function preloadAllFonts() {
                                 } finally { clearTimeout(to); }
                                 
                                 if (json && json.ok) {
+                                    uploaded++;
                                     if (typeof json.gx === "number" && typeof json.gy === "number") { entry.gx = json.gx; entry.gy = json.gy; }
                                     snap.occupied.push(entry);
                                     snap.ids.add(entry.id);
@@ -6596,6 +6597,9 @@ function preloadAllFonts() {
                         uploading = false;
                         rebuildEntries();
                         setUploadUI();
+                        if (uploaded > 0 && typeof window.playHeroicMarimbaChime === "function") {
+                            window.playHeroicMarimbaChime();
+                        }
                         
                         if (dropped) showToast(`${dropped} drawing${dropped === 1 ? "" : "s"} couldn't be posted because the event ended.`);
                         else if (done === total) { if (done > 0) showToast(`Uploaded ${done} drawing${done === 1 ? "" : "s"} ✓`); }
@@ -13383,7 +13387,7 @@ window.onHideSwitch = function (sw) {
             sw("np-host", "New art in events I host", "When someone posts to your event") +
             sw("np-event", "Event updates", "Reveal, ending soon, archived") +
             sw("np-mile", "Milestones", "When a drawing reaches 5, 10, 25 reactions…") +
-            sw("np-push", "Push when the app is closed", hasPush() ? "Delivered through Firebase" : "Browser alerts work while ARTcher is open; closed-app push needs the Android app") +
+            sw("np-push", "Push when the app is closed", hasPush() ? "Delivered through Firebase" : "Needs the Android app") +
             '<button type="button" class="list-row" id="np-test"><span class="lead"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span>Send a test notification<small>Checks live and push delivery</small></span></span></button>';
             opt.parentNode.insertBefore(card, opt);
             [["np-on", "on"], ["np-react", "reactions"], ["np-host", "hostArt"], ["np-event", "eventUpdates"], ["np-mile", "milestones"], ["np-push", "push"]].forEach(function (p) {
@@ -15131,6 +15135,9 @@ window.onHideSwitch = function (sw) {
                     if (compPhase !== "running") return;
                     setPhase("ending");
                     showToast("Time's up!");
+                    if (typeof window.playHeroicMarimbaChime === "function") {
+                        window.playHeroicMarimbaChime();
+                    }
                     haptic(40);
                     renderComp();
                     if (collabIsHost) setTimeout(compHostPost, 3000);
