@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8fafc">
+  <meta name="robots" content="noindex, follow">
+  <title>Page not found — ARTcher</title>
+  <meta name="description" content="This ARTcher page could not be found. Head back to the shared art wall.">
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #0f172a;
+      background: #f8fafc;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      --blue: #1d4ed8;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      min-height: 100svh;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+      background:
+        radial-gradient(ellipse at 12% 18%, rgba(191, 219, 254, .42), transparent 31rem),
+        radial-gradient(ellipse at 88% 82%, rgba(254, 215, 170, .3), transparent 28rem),
+        #f8fafc;
+    }
+
+    a { color: inherit; }
+
+    .topbar {
+      width: 100%;
+      min-height: 68px;
+      padding: 12px clamp(18px, 5vw, 64px);
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid rgba(226, 232, 240, .82);
+      background: rgba(255, 255, 255, .76);
+      backdrop-filter: blur(14px);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: #0f172a;
+      font-size: .88rem;
+      font-weight: 850;
+      letter-spacing: .045em;
+      text-decoration: none;
+    }
+
+    .brand img {
+      width: 34px;
+      height: 34px;
+      object-fit: contain;
+      border-radius: 9px;
+    }
+
+    main {
+      width: min(100% - 36px, 1060px);
+      flex: 1;
+      margin: 0 auto;
+      display: grid;
+      place-items: center;
+      padding: 54px 0 64px;
+    }
+
+    .not-found {
+      width: 100%;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(270px, .92fr);
+      align-items: center;
+      gap: clamp(32px, 7vw, 88px);
+    }
+
+    .copy { max-width: 530px; }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 20px;
+      color: var(--blue);
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .15em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+      content: "";
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(2.4rem, 6vw, 4.65rem);
+      font-weight: 900;
+      letter-spacing: -.065em;
+      line-height: .98;
+    }
+
+    .description {
+      max-width: 440px;
+      margin: 22px 0 0;
+      color: var(--muted);
+      font-size: clamp(1rem, 2vw, 1.12rem);
+      line-height: 1.75;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 30px;
+    }
+
+    .button {
+      min-height: 48px;
+      padding: 0 19px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #fff;
+      color: #0f172a;
+      font: inherit;
+      font-size: .92rem;
+      font-weight: 750;
+      text-decoration: none;
+      transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
+    }
+
+    .button:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(15, 23, 42, .1); }
+    .button-primary { border-color: var(--blue); background: var(--blue); color: #fff; }
+    .button-primary:hover { background: #1e40af; }
+    .button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
+
+    .art {
+      position: relative;
+      width: min(100%, 430px);
+      aspect-ratio: 1;
+      justify-self: center;
+      display: grid;
+      place-items: center;
+    }
+
+    .art::before,
+    .art::after {
+      position: absolute;
+      border: 1px solid rgba(148, 163, 184, .24);
+      border-radius: 50%;
+      content: "";
+    }
+
+    .art::before { inset: 5%; }
+    .art::after { inset: 15%; border-style: dashed; }
+
+    .tile {
+      position: relative;
+      z-index: 1;
+      width: 56%;
+      aspect-ratio: 1;
+      display: grid;
+      place-items: center;
+      transform: rotate(-7deg);
+      border: 10px solid #fff;
+      border-radius: 27px;
+      background: linear-gradient(145deg, #dbeafe, #eff6ff 55%, #fde68a);
+      box-shadow: 0 22px 55px rgba(30, 64, 175, .17), 0 3px 8px rgba(15, 23, 42, .08);
+    }
+
+    .tile svg { width: 78%; height: 78%; overflow: visible; }
+    .tile-number {
+      position: absolute;
+      right: -25%;
+      bottom: -16%;
+      padding: .08em .12em;
+      color: var(--blue);
+      font-size: clamp(4.5rem, 12vw, 7.3rem);
+      font-weight: 900;
+      letter-spacing: -.1em;
+      line-height: 1;
+      text-shadow: 0 5px 0 #fff, 0 9px 22px rgba(15, 23, 42, .13);
+    }
+
+    .spark {
+      position: absolute;
+      color: #f59e0b;
+      animation: bob 3.2s ease-in-out infinite;
+    }
+
+    .spark-one { top: 13%; right: 12%; width: 28px; }
+    .spark-two { bottom: 17%; left: 9%; width: 20px; animation-delay: -.8s; }
+    .spark-three { top: 30%; left: 8%; width: 14px; animation-delay: -1.6s; }
+
+    @keyframes bob {
+      0%, 100% { transform: translateY(0) rotate(0); }
+      50% { transform: translateY(-8px) rotate(8deg); }
+    }
+
+    footer {
+      padding: 18px 24px max(18px, env(safe-area-inset-bottom));
+      color: #94a3b8;
+      font-size: .76rem;
+      font-weight: 700;
+      letter-spacing: .09em;
+      text-align: center;
+      text-transform: uppercase;
+    }
+
+    @media (max-width: 700px) {
+      main { padding: 36px 0 42px; }
+      .not-found { grid-template-columns: 1fr; gap: 30px; text-align: center; }
+      .copy { margin: 0 auto; }
+      .eyebrow { margin-bottom: 16px; }
+      .description { margin-inline: auto; }
+      .actions { justify-content: center; margin-top: 24px; }
+      .art { width: min(76vw, 310px); grid-row: 1; }
+      .tile-number { font-size: clamp(4.3rem, 21vw, 6.2rem); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" id="brand-link" href="./" aria-label="Go to ARTcher home">
+      <img id="brand-logo" src="./image/logo/archer.png" alt="">
+      <span>ARCHERSTUDIO</span>
+    </a>
+  </header>
+
+  <main>
+    <section class="not-found" aria-labelledby="page-title">
+      <div class="copy">
+        <p class="eyebrow">Lost on the wall</p>
+        <h1 id="page-title">This page wandered off.</h1>
+        <p class="description">We couldn’t find the ARTcher page you were looking for. It may have moved, or the link may be missing a tile.</p>
+        <div class="actions">
+          <a class="button button-primary" id="home-link" href="./">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7"></path><path d="M5 9v11h14V9M9 20v-7h6v7"></path></svg>
+            Back to ARTcher
+          </a>
+          <a class="button" id="back-link" href="./">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"></path><path d="m12 19-7-7 7-7"></path></svg>
+            Go back
+          </a>
+        </div>
+      </div>
+
+      <div class="art" aria-hidden="true">
+        <svg class="spark spark-one" viewBox="0 0 32 32" fill="none"><path d="M16 1.5 19.5 12.5 30.5 16 19.5 19.5 16 30.5 12.5 19.5 1.5 16 12.5 12.5 16 1.5Z" fill="currentColor"/></svg>
+        <svg class="spark spark-two" viewBox="0 0 32 32" fill="none"><path d="M16 1.5 19.5 12.5 30.5 16 19.5 19.5 16 30.5 12.5 19.5 1.5 16 12.5 12.5 16 1.5Z" fill="currentColor"/></svg>
+        <svg class="spark spark-three" viewBox="0 0 32 32" fill="none"><path d="M16 1.5 19.5 12.5 30.5 16 19.5 19.5 16 30.5 12.5 19.5 1.5 16 12.5 12.5 16 1.5Z" fill="currentColor"/></svg>
+        <div class="tile">
+          <svg viewBox="0 0 120 120">
+            <path d="M26 78 49 48l15 19 10-12 22 28H26Z" fill="#60a5fa"/>
+            <path d="m38 78 20-23 23 23H38Z" fill="#2563eb"/>
+            <circle cx="82" cy="36" r="10" fill="#fbbf24"/>
+            <path d="M20 88h82" stroke="#1e3a8a" stroke-width="4" stroke-linecap="round"/>
+            <path d="M37 99h48" stroke="#93c5fd" stroke-width="4" stroke-linecap="round"/>
+          </svg>
+          <span class="tile-number">404</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>ARTcher · A little space to make something</footer>
+
+  <script>
+    (function () {
+      var path = window.location.pathname;
+      var marker = "/artcher/";
+      var markerIndex = path.lastIndexOf(marker);
+      var appRoot = markerIndex >= 0
+        ? path.slice(0, markerIndex + marker.length)
+        : path.slice(0, path.lastIndexOf("/") + 1);
+      if (!appRoot) appRoot = "/";
+
+      var homeUrl = appRoot + "index.html";
+      document.getElementById("brand-link").href = homeUrl;
+      document.getElementById("home-link").href = homeUrl;
+      document.getElementById("brand-logo").src = appRoot + "image/logo/archer.png";
+
+      document.getElementById("back-link").addEventListener("click", function (event) {
+        if (window.history.length > 1) {
+          event.preventDefault();
+          window.history.back();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

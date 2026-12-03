@@ -1,0 +1,8 @@
+{
+    "versionCode": 6,
+    "versionName": "1.5.0",
+    "apkUrl": "",
+    "changeLog": "A calmer home, feature walkthrough, title pages for books, and working fullscreen focus mode.",
+    "appVersion": "1.5.0",
+    "siteChangeLog": "Large pictures now live in browser storage built for media, so the gallery and drafts no longer fill the small text store.\nAdjust brightness, contrast, color, and blur on a custom page background.\nOn mobile, open editor tools from the bottom and drag down to close them.\nAdd editable Philippine route stamps, location cards, and focus-mode QR postcards for public books.\nCreate one-to-four-photo Polaroid and filmstrip page layouts.\nThe illustration search now uses the app's signed-in server connection instead of exposing an API key to the browser.\nTurn pages with the StPageFlip reader, with a simpler reader kept as a fallback.\nAutofill is disabled across the app's forms and inputs.\nThe home page now has a doodle-inspired look and a step-by-step tour instead of sample books.\nEach published book starts with a title page showing its title, creator, and creation date.\nUse real fullscreen focus mode where supported, with a clear fallback when the browser blocks it.\nBrowse the bookshelf and editor tools sideways with touch or mouse scrolling; scrollbars fade away when idle.\nYour existing A4 editor, gallery, book publishing, and page archives remain available."
+}

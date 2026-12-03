@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f3f6f1">
+  <meta name="robots" content="noindex, follow">
+  <meta name="description" content="This page went off the map. Return to Lagalag ni Karl and keep exploring.">
+  <title>Page not found — Lagalag ni Karl</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "DM Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #293c36;
+      background: #f3f6f1;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      --ink: #293c36;
+      --muted: #74837b;
+      --rose: #bd6d66;
+      --gold: #c9ab6a;
+      --line: #e3e9e2;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      min-height: 100svh;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+      background:
+        radial-gradient(ellipse at 12% 18%, rgba(226, 231, 218, .7), transparent 31rem),
+        radial-gradient(ellipse at 87% 82%, rgba(244, 217, 153, .24), transparent 28rem),
+        #f3f6f1;
+    }
+
+    .topbar {
+      min-height: 66px;
+      padding: 12px clamp(18px, 5vw, 64px);
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid rgba(227, 233, 226, .9);
+      background: rgba(255, 255, 255, .86);
+      backdrop-filter: blur(14px);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+
+    .brand img {
+      width: 32px;
+      height: 32px;
+      border-radius: 7px;
+      object-fit: cover;
+    }
+
+    .brand-copy { display: grid; gap: 1px; }
+    .brand-copy strong { font-size: .88rem; font-weight: 800; letter-spacing: -.015em; }
+    .brand-copy small { color: var(--muted); font-size: .62rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+
+    main {
+      width: min(100% - 36px, 1080px);
+      flex: 1;
+      margin: 0 auto;
+      display: grid;
+      place-items: center;
+      padding: 50px 0 58px;
+    }
+
+    .lost-page {
+      width: 100%;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(280px, .95fr);
+      align-items: center;
+      gap: clamp(32px, 7vw, 88px);
+    }
+
+    .copy { max-width: 510px; }
+
+    .eyebrow {
+      margin: 0 0 15px;
+      color: #a8756a;
+      font-size: .68rem;
+      font-weight: 800;
+      letter-spacing: .17em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      color: #293c36;
+      font-family: "Lora", Georgia, serif;
+      font-size: clamp(2.35rem, 5.8vw, 4.5rem);
+      font-weight: 700;
+      letter-spacing: -.065em;
+      line-height: 1.02;
+    }
+
+    .description {
+      max-width: 440px;
+      margin: 20px 0 0;
+      color: var(--muted);
+      font-size: clamp(.98rem, 2vw, 1.1rem);
+      line-height: 1.75;
+    }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 28px; }
+
+    .button {
+      min-height: 46px;
+      padding: 0 17px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: #fff;
+      color: #53645b;
+      font: inherit;
+      font-size: .87rem;
+      font-weight: 750;
+      text-decoration: none;
+      transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
+    }
+
+    .button:hover { transform: translateY(-2px); box-shadow: 0 9px 22px rgba(41, 60, 54, .1); }
+    .button-primary { border-color: var(--rose); background: var(--rose); color: #fff; }
+    .button-primary:hover { background: #a95b55; }
+    .button svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
+
+    .postcard {
+      position: relative;
+      width: min(100%, 440px);
+      aspect-ratio: 1 / .88;
+      justify-self: center;
+      overflow: hidden;
+      border: 9px solid rgba(255, 255, 255, .94);
+      border-radius: 19px;
+      background: #e8eee8;
+      box-shadow: 0 22px 55px rgba(48, 77, 70, .16), 0 3px 8px rgba(41, 60, 54, .08);
+      transform: rotate(2deg);
+    }
+
+    .postcard svg { width: 100%; height: 100%; display: block; }
+
+    .stamp {
+      position: absolute;
+      top: 12%;
+      right: 7%;
+      width: 74px;
+      aspect-ratio: 1;
+      display: grid;
+      place-items: center;
+      transform: rotate(9deg);
+      border: 2px dashed rgba(159, 83, 75, .76);
+      border-radius: 50%;
+      background: rgba(255, 249, 242, .88);
+      color: #a95750;
+      font-size: .8rem;
+      font-weight: 900;
+      letter-spacing: .04em;
+    }
+
+    .postcard-caption {
+      position: absolute;
+      right: 7%;
+      bottom: 7%;
+      left: 7%;
+      padding: 10px 13px;
+      border: 1px solid rgba(255, 255, 255, .74);
+      border-radius: 9px;
+      background: rgba(255, 255, 255, .82);
+      color: #53645b;
+      font-family: "Lora", Georgia, serif;
+      font-size: clamp(.82rem, 2vw, 1rem);
+      font-weight: 600;
+      text-align: center;
+      backdrop-filter: blur(7px);
+    }
+
+    .footnote {
+      padding: 18px 24px max(18px, env(safe-area-inset-bottom));
+      color: #98a39a;
+      font-size: .68rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-align: center;
+      text-transform: uppercase;
+    }
+
+    @media (max-width: 700px) {
+      main { padding: 34px 0 40px; }
+      .lost-page { grid-template-columns: 1fr; gap: 31px; text-align: center; }
+      .copy { margin: 0 auto; }
+      .description { margin-inline: auto; }
+      .actions { justify-content: center; margin-top: 23px; }
+      .postcard { width: min(82vw, 350px); grid-row: 1; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" id="brand-link" href="./lagalag.html" aria-label="Lagalag ni Karl home">
+      <img id="brand-logo" src="./resources/image/logo/logo4.png" alt="">
+      <span class="brand-copy"><strong>Lagalag ni Karl</strong><small>by ARCHERSTUDIO</small></span>
+    </a>
+  </header>
+
+  <main>
+    <section class="lost-page" aria-labelledby="page-title">
+      <div class="copy">
+        <p class="eyebrow">A wrong turn on the way</p>
+        <h1 id="page-title">This page went off the map.</h1>
+        <p class="description">We couldn’t find the place you’re looking for. Head back to the trailhead and keep exploring your little book of everywhere.</p>
+        <div class="actions">
+          <a class="button button-primary" id="home-link" href="./lagalag.html">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7"></path><path d="M5 9v11h14V9M9 20v-7h6v7"></path></svg>
+            Back to home
+          </a>
+          <a class="button" id="book-link" href="./lagalag.html#book">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"></path><path d="M4 5.5v16M8 7h8M8 11h7"></path></svg>
+            Open your books
+          </a>
+        </div>
+      </div>
+
+      <div class="postcard" aria-hidden="true">
+        <svg viewBox="0 0 480 420" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <linearGradient id="sky" x1="0" x2="0" y1="0" y2="1">
+              <stop stop-color="#b6ced0"/>
+              <stop offset=".62" stop-color="#e7d9bb"/>
+              <stop offset="1" stop-color="#e8d2a7"/>
+            </linearGradient>
+            <linearGradient id="hill" x1="0" x2="1" y1="0" y2="1">
+              <stop stop-color="#a7b6a4"/>
+              <stop offset="1" stop-color="#718c7d"/>
+            </linearGradient>
+          </defs>
+          <rect width="480" height="420" fill="url(#sky)"/>
+          <circle cx="366" cy="93" r="44" fill="#f3d9a1" opacity=".92"/>
+          <path d="m-20 247 104-117 66 74 105-126 103 146 72-76 70 106v190H-20Z" fill="#879f9b" opacity=".7"/>
+          <path d="m255 78 46 64-43-15-33 42-31 24Z" fill="#edf0dc" opacity=".8"/>
+          <path d="m358 224 58-61 57 73-49-15-42 34-36-5Z" fill="#edf0dc" opacity=".62"/>
+          <path d="M-20 272q105-79 197 1t192-8q88-88 131 4v171H-20Z" fill="url(#hill)"/>
+          <path d="M-20 331q112-92 227-15t196-20q83-65 117 6v118H-20Z" fill="#405e50"/>
+          <path d="M-20 385q121-47 222-9t162-4q99-43 156 8v40H-20Z" fill="#304d46" opacity=".8"/>
+          <path d="M29 400c62-74 120-84 163-47s48 35 87-10 77-46 137 2" fill="none" stroke="#f8efd9" stroke-width="8" stroke-linecap="round" stroke-dasharray="2 15" opacity=".9"/>
+        </svg>
+        <span class="stamp">404<br>LOST</span>
+        <span class="postcard-caption">Somewhere beyond this page</span>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footnote">Lagalag ni Karl · A little book of everywhere</footer>
+
+  <script>
+    (function () {
+      var path = window.location.pathname;
+      var marker = "/lagalagnikarl/";
+      var markerIndex = path.lastIndexOf(marker);
+      var appRoot = markerIndex >= 0
+        ? path.slice(0, markerIndex + marker.length)
+        : path.slice(0, path.lastIndexOf("/") + 1);
+      if (!appRoot) appRoot = "/";
+
+      var homeUrl = appRoot + "lagalag.html";
+      document.getElementById("brand-link").href = homeUrl;
+      document.getElementById("home-link").href = homeUrl;
+      document.getElementById("book-link").href = homeUrl + "#book";
+      document.getElementById("brand-logo").src = appRoot + "resources/image/logo/logo4.png";
+    })();
+  </script>
+</body>
+</html>
