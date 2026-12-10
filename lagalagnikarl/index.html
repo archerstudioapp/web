@@ -1,476 +1,444 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ARCHERSTUDIO — Lagalag ni Karl</title>
-  <link rel="icon" type="image/png" href="./resources/image/logo/logo4.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet" />
-  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.3.0/fonts/remixicon.css" rel="stylesheet" />
-  <style>
-    :root {
-      --bg: #f8fafc;
-      --surface: #ffffff;
-      --subtle: #f1f5f9;
-      --border: #e2e8f0;
-      --ink: #0f172a;
-      --muted: #64748b;
-      --blue: #1d4ed8;
-      --blue-bg: #eff6ff;
-      --blue-bd: #bfdbfe;
-      --progress: 0%;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    body {
-      font-family: "Inter", sans-serif;
-      background: var(--bg);
-      color: var(--ink);
-      min-height: 100vh;
-    }
-
-    /* Top Nav */
-    .topnav {
-      height: 58px;
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      padding: 0 20px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      position: sticky;
-      top: 0;
-      z-index: 20;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      text-decoration: none;
-      color: var(--ink);
-      font-weight: 900;
-      font-size: 0.9rem;
-      letter-spacing: 0.04em;
-    }
-
-    .brand img {
-      width: 32px;
-      height: 32px;
-      border-radius: 8px;
-      object-fit: cover;
-      border: 1px solid var(--border);
-    }
-
-    /* Main */
-    .wrap {
-      max-width: 880px;
-      margin: 40px auto;
-      padding: 0 18px;
-    }
-
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 26px;
-      opacity: 0;
-      transform: translateY(10px);
-      animation: fadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
-
-    @keyframes fadeUp {
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 24px;
-    }
-
-    h1 {
-      font-size: 1.5rem;
-      font-weight: 900;
-      letter-spacing: -0.02em;
-    }
-
-    .meta {
-      font-family: "JetBrains Mono", monospace;
-      font-size: 0.78rem;
-      font-weight: 700;
-      color: var(--muted);
-    }
-
-    /* Stages */
-    .stages {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      position: relative;
-      gap: 12px;
-    }
-
-    .stages::before {
-      content: "";
-      position: absolute;
-      top: 19px;
-      left: 12.5%;
-      right: 12.5%;
-      height: 3px;
-      background: var(--border);
-      z-index: 0;
-    }
-
-    .stages::after {
-      content: "";
-      position: absolute;
-      top: 19px;
-      left: 12.5%;
-      width: calc(var(--progress) * 0.75);
-      max-width: 75%;
-      height: 3px;
-      background: var(--ink);
-      z-index: 1;
-      transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .stage {
-      position: relative;
-      z-index: 2;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      background: none;
-      border: none;
-      cursor: pointer;
-      font-family: inherit;
-      opacity: 0;
-      transform: translateY(8px);
-      animation: fadeUp 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
-
-    .stage:nth-child(1) { animation-delay: 0.06s; }
-    .stage:nth-child(2) { animation-delay: 0.12s; }
-    .stage:nth-child(3) { animation-delay: 0.18s; }
-    .stage:nth-child(4) { animation-delay: 0.24s; }
-
-    .dot {
-      width: 40px;
-      height: 40px;
-      border-radius: 50%;
-      background: var(--surface);
-      border: 1.5px solid var(--border);
-      color: var(--muted);
-      display: grid;
-      place-items: center;
-      font-size: 1.05rem;
-      margin-bottom: 10px;
-      transition: transform 0.25s ease, background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
-    }
-
-    .stage:hover .dot {
-      transform: translateY(-2px);
-    }
-
-    .stage.done .dot {
-      background: var(--subtle);
-      border-color: var(--ink);
-      color: var(--ink);
-    }
-
-    .stage.active .dot {
-      background: var(--ink);
-      border-color: var(--ink);
-      color: var(--surface);
-      transform: scale(1.06);
-    }
-
-    .label {
-      font-size: 0.88rem;
-      font-weight: 800;
-      color: var(--ink);
-    }
-
-    .stage.pending .label {
-      color: var(--muted);
-    }
-
-    .sub {
-      display: block;
-      font-family: "JetBrains Mono", monospace;
-      font-size: 0.7rem;
-      font-weight: 700;
-      color: var(--muted);
-      margin-top: 3px;
-    }
-
-    .stage.active .sub {
-      color: var(--blue);
-    }
-
-    /* Update Catalog / Changelog Console */
-    .catalog {
-      margin-top: 24px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      overflow: hidden;
-    }
-
-    .catalog-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 9px 14px;
-      background: var(--subtle);
-      border-bottom: 1px solid var(--border);
-      font-family: "JetBrains Mono", monospace;
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: var(--muted);
-    }
-
-    .catalog-count {
-      color: var(--ink);
-    }
-
-    .catalog-list {
-      list-style: none;
-      max-height: 240px;
-      overflow-y: auto;
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .catalog-item {
-      display: grid;
-      grid-template-columns: 78px 92px 1fr;
-      align-items: baseline;
-      gap: 10px;
-      font-size: 0.8rem;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border);
-      opacity: 0;
-      transform: translateY(4px);
-      animation: logIn 0.25s ease forwards;
-    }
-
-    .catalog-item:last-child {
-      border-bottom: none;
-      padding-bottom: 0;
-    }
-
-    @keyframes logIn {
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .cat-date {
-      font-family: "JetBrains Mono", monospace;
-      font-size: 0.72rem;
-      font-weight: 600;
-      color: var(--muted);
-    }
-
-    .cat-badge {
-      font-family: "JetBrains Mono", monospace;
-      font-size: 0.68rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      padding: 2px 7px;
-      border-radius: 6px;
-      background: var(--blue-bg);
-      color: var(--blue);
-      border: 1px solid var(--blue-bd);
-      text-align: center;
-    }
-
-    .cat-text {
-      color: var(--ink);
-      font-weight: 500;
-      line-height: 1.4;
-    }
-
-    @media (max-width: 640px) {
-      .stages {
-        grid-template-columns: 1fr;
-        gap: 14px;
-      }
-      .stages::before {
-        top: 19px;
-        bottom: 19px;
-        left: 19px;
-        right: auto;
-        width: 3px;
-        height: auto;
-      }
-      .stages::after {
-        top: 19px;
-        left: 19px;
-        width: 3px;
-        height: calc(var(--progress) * 0.72);
-        max-height: 72%;
-        transition: height 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-      }
-      .stage {
-        flex-direction: row;
-        text-align: left;
-        gap: 12px;
-      }
-      .dot {
-        margin-bottom: 0;
-        flex-shrink: 0;
-      }
-      .catalog-item {
-        grid-template-columns: 1fr;
-        gap: 4px;
-      }
-      .cat-badge {
-        width: fit-content;
-      }
-    }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Lagalag ni Karl — a little place to make, keep, and share your travel books.">
+  <title>Lagalag ni Karl — ARCHERSTUDIO</title>
+  <link rel="icon" type="image/png" href="./resources/image/logo/logo4.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=DM+Sans:wght@400;500;600;700;800&family=Lora:wght@500;600;700&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.3.0/fonts/remixicon.css" rel="stylesheet">
+  <link rel="stylesheet" href="./resources/css/lagalagnikarl.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.min.js"></script>
 </head>
 <body>
-  <header class="topnav">
-    <a href="../index.html" class="brand">
-      <img src="./resources/image/logo/logo4.png" alt="ARCHERSTUDIO" />
-      <span>ARCHERSTUDIO</span>
+  <header class="topbar">
+    <a class="brand" href="#home" data-view="home" aria-label="Lagalag ni Karl home">
+      <img src="./resources/image/logo/logo4.png" alt="" class="brand-mark">
+      <span class="brand-copy"><strong>Lagalag ni Karl</strong><small>by ARCHERSTUDIO</small></span>
     </a>
+    <div class="topbar-right">
+      <button type="button" class="notification-button" id="notificationButton" aria-label="Notifications">
+        <i class="ri-notification-3-line"></i><span id="notificationBadge" hidden>0</span>
+      </button>
+      <button type="button" class="avatar-button" id="profileShortcut" aria-label="Open account settings">U</button>
+    </div>
   </header>
-
-  <main class="wrap">
-    <section class="card">
-      <div class="head">
-        <h1>Lagalag ni Karl</h1>
-        <span class="meta" id="stageCounter">Stage 1 / 4 &bull; 15+ Days</span>
-      </div>
-
-      <div class="stages" id="stages">
-        <button type="button" class="stage active" data-index="0">
-          <span class="dot"><i class="ri-clipboard-line"></i></span>
-          <span>
-            <span class="label">Planning</span>
-            <span class="sub">Active</span>
-          </span>
-        </button>
-
-        <button type="button" class="stage pending" data-index="1">
-          <span class="dot"><i class="ri-hammer-line"></i></span>
-          <span>
-            <span class="label">Building</span>
-            <span class="sub">Pending</span>
-          </span>
-        </button>
-
-        <button type="button" class="stage pending" data-index="2">
-          <span class="dot"><i class="ri-upload-cloud-line"></i></span>
-          <span>
-            <span class="label">Publishing</span>
-            <span class="sub">Pending</span>
-          </span>
-        </button>
-
-        <button type="button" class="stage pending" data-index="3">
-          <span class="dot"><i class="ri-checkbox-circle-line"></i></span>
-          <span>
-            <span class="label">Finished</span>
-            <span class="sub">Pending</span>
-          </span>
-        </button>
-      </div>
-
-      <div class="catalog" aria-label="Update catalog">
-        <div class="catalog-bar">
-          <span>UPDATES CATALOG</span>
-          <span class="catalog-count" id="catalogCount">0 updates</span>
+  <div class="top-activity" id="topActivity" role="status" aria-live="polite" hidden>
+    <div class="activity-message"><span class="activity-spinner" aria-hidden="true"></span><span id="topActivityLabel"></span></div>
+    <div class="upload-progress" id="uploadProgress" hidden>
+      <div class="upload-progress-meta"><span id="uploadProgressLabel"></span><output id="uploadProgressValue"></output></div>
+      <div class="upload-progress-track" id="uploadProgressTrack" role="progressbar" aria-label="Book files uploaded" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="uploadProgressBar"></span></div>
+      <button type="button" class="upload-resume-button" id="resumePublishButton" hidden>Continue upload</button>
+    </div>
+  </div>
+  
+  <aside class="sidebar" id="mainNavigation" aria-label="Main navigation">
+    <nav class="nav-list">
+      <button class="nav-btn active" type="button" data-view="home"><i class="ri-home-5-line"></i><span>Home</span></button>
+      <button class="nav-btn" type="button" data-view="book"><i class="ri-book-open-line"></i><span>Book</span></button>
+      <button class="nav-btn" type="button" data-view="create"><i class="ri-edit-2-line"></i><span>Create</span></button>
+      <button class="nav-btn" type="button" data-view="friends"><i class="ri-group-line"></i><span>Friends</span></button>
+      <button class="nav-btn" type="button" data-view="more"><i class="ri-more-line"></i><span>More</span></button>
+    </nav>
+  </aside>
+  <button type="button" class="sidebar-toggle" id="sidebarToggle" aria-label="Collapse navigation" aria-expanded="true" aria-controls="mainNavigation" title="Collapse navigation"><i class="ri-menu-fold-line"></i></button>
+  
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <button class="nav-btn active" type="button" data-view="home"><i class="ri-home-5-line"></i><span>Home</span></button>
+    <button class="nav-btn" type="button" data-view="book"><i class="ri-book-open-line"></i><span>Book</span></button>
+    <button class="nav-btn" type="button" data-view="create"><i class="ri-add-circle-line"></i><span>Create</span></button>
+    <button class="nav-btn" type="button" data-view="friends"><i class="ri-group-line"></i><span>Friends</span></button>
+    <button class="nav-btn" type="button" data-view="more"><i class="ri-more-line"></i><span>More</span></button>
+  </nav>
+  
+  <main class="app-main home-landing">
+    <section class="view active" id="view-home" data-view-panel="home">
+      <div class="home-hero">
+        <svg class="hero-landscape" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="mountainSky" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#8eb9c4"/><stop offset=".58" stop-color="#e4d7b6"/><stop offset="1" stop-color="#e6c997"/></linearGradient>
+            <linearGradient id="mountainLight" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#c5d5c8"/><stop offset="1" stop-color="#718c7d"/></linearGradient>
+            <linearGradient id="mountainDark" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#718a77"/><stop offset="1" stop-color="#304d46"/></linearGradient>
+          </defs>
+          <rect width="1600" height="1000" fill="url(#mountainSky)"/>
+          <circle cx="1235" cy="260" r="105" fill="#f3d9a1" opacity=".92"/>
+          <path d="M0 600 270 330 420 482 700 190 1010 525 1220 306 1600 646v354H0Z" fill="#879f9b" opacity=".72"/>
+          <path d="m700 190 130 140-126-36-98 116-93 72Z" fill="#edf0dc" opacity=".74"/>
+          <path d="m1220 306 175 178-152-46-126 102-107-15Z" fill="#edf0dc" opacity=".58"/>
+          <path d="M0 672q245-129 473 5t465-15q245-175 662 17v321H0Z" fill="url(#mountainLight)"/>
+          <path d="M0 802q295-155 565-25t489-43q237-126 546 4v262H0Z" fill="url(#mountainDark)"/>
+          <path d="M0 920q280-104 545-17t526-10q259-100 529 6v125H0Z" fill="#263e3a" opacity=".78"/>
+        </svg>
+        <div class="home-hero-copy">
+          <h1>Save your trips.</h1>
+          <p class="intro-copy">Keep your photos and memories in one place.</p>
+          <div class="home-hero-actions">
+            <button class="btn btn-primary" type="button" data-view="create"><i class="ri-quill-pen-line"></i> Create book</button>
+            <button class="btn btn-outline" type="button" data-view="book"><i class="ri-book-open-line"></i> Open book</button>
+          </div>
+          <button class="walkthrough-link" type="button" id="openWalkthrough"><i class="ri-compass-3-line"></i> View tour</button>
         </div>
-        <ul class="catalog-list" id="catalogList"></ul>
+      </div>
+    </section>
+    
+    <section class="view" id="view-book" data-view-panel="book" hidden>
+      <div class="section-head section-head-top"><div>      <p class="eyebrow">YOUR BOOKS</p><h1 id="bookshelfHeading">Your bookshelf</h1><p class="section-description">Your saved books.</p></div><button class="btn btn-primary" type="button" data-view="create"><i class="ri-add-line"></i> New page</button></div>
+      <label class="book-filter-label" for="bookFilter">Show</label><select class="text-input single-line-input book-filter" id="bookFilter"><option value="all">All books</option><option value="uploaded">My books</option><option value="Travel">Travel</option><option value="Adventure">Adventure</option><option value="City">City</option><option value="Culture">Culture</option><option value="Ocean">Ocean</option><option value="Food">Food</option><option value="Family">Family</option><option value="Nature">Nature</option><option value="Everyday">Everyday</option><option value="Celebration">Celebration</option><option value="Wellness">Wellness</option><option value="General">Other</option></select>
+      <div class="bookshelf" id="bookShelf"><div class="book-grid" id="allBooks"></div><div class="shelf-plank" aria-hidden="true"></div></div>
+      <p class="device-note" id="shelfNote"><i class="ri-information-line"></i> Sign in to sync the books you publish.</p>
+    </section>
+    
+    <section class="view" id="view-create" data-view-panel="create" hidden>
+      <div class="create-layout editor-app" id="createLayout">
+        <header class="editor-topbar">
+          <div class="editor-top-left">
+            <span class="editor-doc-chip"><i class="ri-layout-2-line"></i> Editor</span>
+            <div class="history-actions" role="toolbar" aria-label="Editor history">
+              <button type="button" class="icon-button" id="undoEditor" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><i class="ri-arrow-go-back-line"></i></button>
+              <button type="button" class="icon-button" id="redoEditor" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><i class="ri-arrow-go-forward-line"></i></button>
+            </div>
+            <button type="button" class="editor-top-chip" data-editor-pane="book" id="editorBookChip" title="Book pages and covers"><i class="ri-book-2-line"></i><span id="editorBookChipText">Book</span></button>
+          </div>
+          <div class="editor-top-right">
+            <button type="button" class="editor-top-btn" id="editorExitCreate" title="Exit the editor" aria-label="Exit the editor"><i class="ri-arrow-left-line"></i><span>Exit Create</span></button>
+            <button type="button" class="editor-top-btn" id="cancelBatchPageEdit" aria-label="Cancel page editing" title="Cancel page editing" hidden><i class="ri-close-line"></i><span>Cancel edit</span></button>
+            <button type="button" class="editor-top-btn editor-top-primary" id="editorAddPage" title="Add this page to the book and start a new one"><i class="ri-file-add-line"></i><span>Add new page</span></button>
+          </div>
+        </header>
+        <div class="editor-body">
+          <nav class="editor-tool-buttons editor-rail" id="editorToolButtons" aria-label="Page tools">
+            <button type="button" class="editor-tool-button" data-editor-pane="layout" title="Choose a layout" aria-label="Choose a layout" aria-expanded="false"><i class="ri-layout-grid-line"></i><span>Layouts</span></button>
+            <button type="button" class="editor-tool-button" data-editor-pane="upload" title="Add pictures" aria-label="Add pictures" aria-expanded="false"><i class="ri-image-add-line"></i><span>Uploads</span></button>
+            <button type="button" class="editor-tool-button" data-editor-pane="assets" title="Search assets" aria-label="Search assets" aria-expanded="false"><i class="ri-sticky-note-line"></i><span>Search</span></button>
+            <button type="button" class="editor-tool-button" data-editor-pane="text" title="Add text" aria-label="Add text" aria-expanded="false"><i class="ri-text"></i><span>Text</span></button>
+            <button type="button" class="editor-tool-button" id="openPhotoTools" data-editor-pane="photo" title="Edit selected picture" aria-label="Edit selected picture" aria-expanded="false" hidden><i class="ri-magic-line"></i><span>Edit photo</span></button>
+            <button type="button" class="editor-tool-button" data-editor-pane="travel" title="Add travel details" aria-label="Add travel details" aria-expanded="false"><i class="ri-map-pin-line"></i><span>Travel</span></button>
+            <button type="button" class="editor-tool-button" data-editor-pane="background" title="Change page background" aria-label="Change page background" aria-expanded="false"><i class="ri-palette-line"></i><span>Background</span></button>
+            <button type="button" class="editor-tool-button" id="toggleLayers" data-editor-pane="layers" title="Manage layers" aria-label="Manage layers" aria-expanded="false"><i class="ri-stack-line"></i><span>Layers</span></button>
+            <button type="button" class="editor-tool-button" data-editor-pane="book" title="Book pages and publishing" aria-label="Book pages and publishing" aria-expanded="false"><i class="ri-book-2-line"></i><span>Book</span></button>
+            <button type="button" id="clearPage" class="editor-tool-button editor-tool-clear" title="Clear page" aria-label="Clear page"><i class="ri-delete-bin-6-line"></i><span>Clear</span></button>
+          </nav>
+          <button type="button" id="editorToolsBackdrop" class="editor-tools-backdrop" aria-label="Close page tools" hidden></button>
+          <aside id="editorToolsPanel" class="editor-tools-panel" aria-labelledby="editorToolsTitle" hidden>
+            <div class="editor-tools-shell">
+              <div class="mobile-sheet-handle" id="editorToolsDragHandle" aria-hidden="true"><span></span></div>
+              <header class="dialog-header"><div><p class="eyebrow"></p><h2 id="editorToolsTitle">Page tools</h2></div><button class="icon-button" type="button" id="closeEditorToolsPanel" aria-label="Close page tools"><i class="ri-close-line"></i></button></header>
+              <section class="editor-tool-pane" data-tool-pane="upload" hidden>
+                <section class="quick-book-card" aria-labelledby="quickBookTitle">
+                  <div><strong id="quickBookTitle">Import photos</strong><small>Sort photos by date and add them as pages. Review or move them before publishing.</small></div>
+                  <button type="button" class="btn btn-soft" id="quickBookButton"><i class="ri-image-add-line"></i> Import</button>
+                  <input id="quickBookInput" type="file" accept="image/*" multiple hidden>
+                </section>
+                <div class="control-section gallery-section"><div class="control-title">My gallery</div><label class="btn btn-soft upload-label" id="galleryUploadLabel" for="galleryUploadInput"><i class="ri-gallery-upload-line"></i> Add photos</label><input id="galleryUploadInput" type="file" accept="image/*" multiple hidden><p class="gallery-hint">Photos added to your page are saved here too. Tap to add, or drag onto the page.</p><div class="photo-gallery" id="photoGallery" aria-live="polite"><p class="gallery-empty">Your saved pictures will show up here.</p></div></div>
+              </section>
+              <section class="editor-tool-pane" data-tool-pane="assets" hidden>
+                <form id="assetSearchForm" class="asset-search-form">
+                  <label class="field-label" for="assetQuery">Search assets</label><div class="asset-search-row"><input id="assetQuery" class="text-input single-line-input" type="search" maxlength="100" placeholder="Try cats, flowers, travel..."><button class="btn btn-primary" type="submit" id="assetSearchButton" aria-label="Search assets"><i class="ri-search-line"></i></button></div>
+                  <p class="asset-status" id="assetSearchStatus" role="status" aria-live="polite">Search free images from Openverse and icons from Iconify.</p>
+                </form>
+                <div class="asset-results" id="assetResults" aria-live="polite"></div>
+                <p class="asset-attribution">Images are free to use. Icon cards link to their licenses.</p>
+              </section>
+              <section class="editor-tool-pane" data-tool-pane="text" hidden>
+                <label class="field-label" for="pageText">Text</label><textarea class="text-input" id="pageText" rows="3" maxlength="160" placeholder="Write a little something..."></textarea>
+                <div class="inline-controls"><label class="sr-only" for="textColor">Text color</label><input type="color" id="textColor" value="#31445c" aria-label="Text color"><select id="textSize" aria-label="Text size"><option value="36">Small</option><option value="54" selected>Medium</option><option value="75">Large</option></select><select id="textFont" aria-label="Text style"><option value="sans">Simple</option><option value="serif">Story</option><option value="lora">Bookish</option><option value="hand">Handwritten</option></select></div>
+                <button class="btn btn-primary add-text-button" type="button" id="addText"><i class="ri-text"></i> Add text to page</button><p class="tool-hint">Tap text on the page to edit it right there.</p>
+              </section>
+              <section class="editor-tool-pane" data-tool-pane="photo" hidden>
+                <p class="tool-hint" id="selectedLabel">Choose a picture on the page to edit it.</p>
+                <div id="imageTools" hidden>
+                  <label class="field-label" for="imageSize">Size</label><input id="imageSize" class="range-input" type="range" min="10" max="100" value="56">
+                  <label class="field-label" for="imageFilter">Photo style</label><select id="imageFilter" class="text-input single-line-input"><option value="none">Original</option><option value="warm">Warm</option><option value="mono">Black &amp; white</option><option value="soft">Soft</option><option value="grainy">Grainy</option><option value="vintage">Vintage</option><option value="cool">Cool</option></select>
+                  <div class="photo-adjustment"><label class="field-label" for="photoBrightness">Brightness <output id="photoBrightnessValue">100%</output></label><input id="photoBrightness" class="range-input" type="range" min="0" max="200" value="100"></div>
+                  <div class="photo-adjustment"><label class="field-label" for="photoContrast">Contrast <output id="photoContrastValue">100%</output></label><input id="photoContrast" class="range-input" type="range" min="0" max="200" value="100"></div>
+                  <div class="photo-adjustment"><label class="field-label" for="photoSaturation">Saturation <output id="photoSaturationValue">100%</output></label><input id="photoSaturation" class="range-input" type="range" min="0" max="200" value="100"></div>
+                  <div class="photo-adjustment"><label class="field-label" for="photoBlur">Blur <output id="photoBlurValue">0 px</output></label><input id="photoBlur" class="range-input" type="range" min="0" max="12" value="0" step="0.5"></div>
+                  <button class="text-button" type="button" id="resetImageSize">Reset picture edits</button>
+                </div>
+                <button class="text-button danger-text" type="button" id="deleteSelected" disabled><i class="ri-delete-bin-line"></i> Remove picture</button>
+                <input id="replaceImageInput" type="file" accept="image/*" hidden>
+              </section>
+              <section class="editor-tool-pane" data-tool-pane="layout" hidden>
+                <div class="template-grid" id="templateGrid" aria-label="Page layouts">
+                  <button type="button" class="template-choice" data-template="cover"><span class="template-thumb" data-layout="cover" aria-hidden="true"></span><span>Picture cover</span></button>
+                  <button type="button" class="template-choice" data-template="story"><span class="template-thumb" data-layout="story" aria-hidden="true"></span><span>Picture story</span></button>
+                  <button type="button" class="template-choice" data-template="captions"><span class="template-thumb" data-layout="captions" aria-hidden="true"></span><span>Picture captions</span></button>
+                  <button type="button" class="template-choice" data-template="split"><span class="template-thumb" data-layout="split" aria-hidden="true"></span><span>Side by side</span></button>
+                  <button type="button" class="template-choice" data-template="collage"><span class="template-thumb" data-layout="collage" aria-hidden="true"></span><span>Photo collage</span></button>
+                  <button type="button" class="template-choice" data-template="feature"><span class="template-thumb" data-layout="feature" aria-hidden="true"></span><span>Feature page</span></button>
+                  <button type="button" class="template-choice" data-template="scrapbook"><span class="template-thumb" data-layout="scrapbook" aria-hidden="true"></span><span>Scrapbook</span></button>
+                  <button type="button" class="template-choice" data-template="hero"><span class="template-thumb" data-layout="hero" aria-hidden="true"></span><span>Main picture</span></button>
+                  <button type="button" class="template-choice" data-template="triptych"><span class="template-thumb" data-layout="triptych" aria-hidden="true"></span><span>Three pictures</span></button>
+                  <button type="button" class="template-choice" data-template="grid4"><span class="template-thumb" data-layout="grid4" aria-hidden="true"></span><span>Four-photo grid</span></button>
+                  <button type="button" class="template-choice" data-template="photoEssay"><span class="template-thumb" data-layout="photoEssay" aria-hidden="true"></span><span>Photo essay</span></button>
+                  <button type="button" class="template-choice" data-template="quote"><span class="template-thumb" data-layout="quote" aria-hidden="true"></span><span>Quote &amp; photo</span></button>
+                  <button type="button" class="template-choice" data-template="postcard"><span class="template-thumb" data-layout="postcard" aria-hidden="true"></span><span>Postcard</span></button>
+                  <button type="button" class="template-choice" data-template="panorama"><span class="template-thumb" data-layout="panorama" aria-hidden="true"></span><span>Double panorama</span></button>
+                  <button type="button" class="template-choice" data-template="timeline"><span class="template-thumb" data-layout="timeline" aria-hidden="true"></span><span>Day plan</span></button>
+                  <button type="button" class="template-choice" data-template="contactSheet"><span class="template-thumb" data-layout="contactSheet" aria-hidden="true"></span><span>Six pictures</span></button>
+                  <button type="button" class="template-choice" data-template="journal"><span class="template-thumb" data-layout="journal" aria-hidden="true"></span><span>Picture journal</span></button>
+                  <button type="button" class="template-choice" data-template="blank"><span class="template-thumb" data-layout="blank" aria-hidden="true"></span><span>Blank page</span></button>
+                </div><p class="template-note">Choose a starting point, then change anything on the page.</p>
+              </section>
+              <section class="editor-tool-pane" data-tool-pane="travel" hidden>
+                <p class="tool-hint">Add trip details. You can move and resize each item.</p>
+                <div class="travel-tool-card">
+                  <h3><i class="ri-stamp-line"></i> Route stamp</h3>
+                  <label class="field-label" for="travelPlace">Place</label><input id="travelPlace" class="text-input single-line-input" maxlength="48" placeholder="Rizal, Baguio, Intramuros...">
+                  <label class="field-label" for="travelAddress">Full address</label><textarea id="travelAddress" class="text-input" rows="2" maxlength="200" placeholder="Street, neighborhood, city, region, country (optional)"></textarea>
+                  <label class="field-label" for="travelStampDate">Date</label><input id="travelStampDate" class="text-input single-line-input" type="date">
+                  <div class="inline-controls"><input id="travelCoordinates" class="text-input single-line-input" maxlength="36" placeholder="Coordinates (optional)" aria-label="Coordinates"><input id="travelElevation" class="text-input single-line-input" maxlength="18" placeholder="Elevation (optional)" aria-label="Elevation"></div>
+                  <button type="button" class="btn btn-outline travel-action" id="useCurrentLocation"><i class="ri-crosshair-2-line"></i> Use my location</button>
+                  <p class="travel-location-attribution">Address data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> via Nominatim.</p>
+                  <button type="button" class="btn btn-soft travel-action" id="createTravelStamp"><i class="ri-stamp-line"></i> Add stamp</button>
+                </div>
+                <div class="travel-tool-card">
+                  <h3><i class="ri-camera-lens-line"></i> Photo layout</h3>
+                  <label class="field-label" for="travelPhotoCount">Instant-film photos</label><select id="travelPhotoCount" class="text-input single-line-input"><option value="1">1 photo</option><option value="2">2 photos</option><option value="3">3 photos</option><option value="4">4 photos</option></select>
+                  <div class="filmstrip-orientation" role="group" aria-label="Filmstrip direction">
+                    <button type="button" class="filmstrip-direction active" data-filmstrip-orientation="horizontal" aria-pressed="true"><i class="ri-arrow-left-right-line"></i> Horizontal</button>
+                    <button type="button" class="filmstrip-direction" data-filmstrip-orientation="vertical" aria-pressed="false"><i class="ri-arrow-up-down-line"></i> Vertical</button>
+                  </div>
+                  <div class="tool-action-grid"><button type="button" class="btn btn-soft travel-action" id="createPolaroidLayout"><i class="ri-polaroid-line"></i> Polaroids</button><button type="button" class="btn btn-soft travel-action" id="createFilmstripLayout"><i class="ri-film-line"></i> Filmstrip</button></div>
+                </div>
+              </section>
+              <section class="editor-tool-pane" data-tool-pane="background" hidden>
+                <div class="swatch-list" role="group" aria-label="Background colors and textures">
+                  <button type="button" class="swatch selected" data-background="#fffdf8" aria-label="Warm paper"></button><button type="button" class="swatch swatch-grid" data-background="#ffffff" aria-label="White grid"></button><button type="button" class="swatch swatch-blue" data-background="#f2f6ff" aria-label="Soft blue"></button><button type="button" class="swatch swatch-blush" data-background="#fff3ef" aria-label="Soft blush"></button><button type="button" class="swatch swatch-lilac" data-background="#f7f3ff" aria-label="Soft lilac"></button>
+                </div><label class="btn btn-soft upload-label" id="backgroundUploadLabel" for="backgroundInput"><i class="ri-image-edit-line"></i> Use a photo as background</label><input id="backgroundInput" type="file" accept="image/*" hidden><button class="text-button background-clear" type="button" id="removeBackground">Remove background photo</button><label class="check-line"><input id="showGrid" type="checkbox"> Show page guides</label><label class="check-line"><input id="snapToGrid" type="checkbox"> Snap items to guides</label>
+                <div id="backgroundTools" class="background-tools" hidden>
+                  <h3>Adjust picture</h3>
+                  <label class="field-label" for="backgroundBrightness">Brightness <output id="backgroundBrightnessValue">100%</output></label><input id="backgroundBrightness" class="range-input" type="range" min="0" max="200" value="100">
+                  <label class="field-label" for="backgroundContrast">Contrast <output id="backgroundContrastValue">100%</output></label><input id="backgroundContrast" class="range-input" type="range" min="0" max="200" value="100">
+                  <label class="field-label" for="backgroundSaturation">Color <output id="backgroundSaturationValue">100%</output></label><input id="backgroundSaturation" class="range-input" type="range" min="0" max="200" value="100">
+                  <label class="field-label" for="backgroundBlur">Blur <output id="backgroundBlurValue">0 px</output></label><input id="backgroundBlur" class="range-input" type="range" min="0" max="12" value="0" step="0.5">
+                  <button class="text-button" type="button" id="resetBackgroundEdits">Reset background edits</button>
+                </div>
+              </section>
+              <section class="editor-tool-pane" id="layersTourTarget" data-tool-pane="layers" hidden>
+                <p class="tool-hint">Drag to reorder. Items at the top sit in front.</p><div class="layer-list" id="layerList" aria-live="polite"></div>
+              </section>
+              <section class="editor-tool-pane" data-tool-pane="book" hidden>
+                <label class="field-label book-title-label" for="bookTitle">Book title</label><input class="text-input single-line-input" id="bookTitle" maxlength="80" placeholder="Give your book a title">
+                <label class="field-label book-title-label" for="bookSubtitle">Subtitle <span class="optional-label">optional</span></label><input class="text-input single-line-input" id="bookSubtitle" maxlength="60" placeholder="A short line for the cover">
+                <label class="field-label book-title-label" for="bookAuthor">Author</label><input class="text-input single-line-input" id="bookAuthor" maxlength="40" placeholder="Your name">
+                <label class="field-label book-title-label" for="bookCategory">Book theme</label><select class="text-input single-line-input" id="bookCategory"><option>Travel</option><option>Adventure</option><option>City</option><option>Culture</option><option>Ocean</option><option>Food</option><option>Family</option><option>Nature</option><option>Everyday</option><option>Celebration</option><option>Wellness</option><option>General</option></select>
+                <label class="field-label book-title-label" for="publishPrivacy">Who can see it?</label><select class="text-input single-line-input" id="publishPrivacy"><option value="PUBLIC">Everyone</option><option value="FRIENDS">Friends</option><option value="ONLY_ME">Just me</option></select>
+                <div class="batch-actions"><button class="btn btn-soft" type="button" id="addToBatch"><i class="ri-file-add-line"></i> New page</button><button class="btn btn-primary" type="button" id="publishBook" disabled><i class="ri-book-upload-line"></i> Publish</button></div>
+              </section>
+            </div>
+          </aside>
+          <div class="canvas-column">
+            <div class="a4-workspace">
+              <div class="selection-toolbar" id="selectionToolbar" role="toolbar" aria-label="Selected item tools" hidden>
+                <button type="button" data-selection-action="duplicate" aria-label="Duplicate selected item" title="Duplicate"><i class="ri-file-copy-line"></i></button>
+                <button type="button" data-selection-action="lock" aria-label="Lock selected item" title="Lock"><i class="ri-lock-unlock-line"></i></button>
+                <button type="button" data-selection-action="layers" aria-label="Show layers" title="Layers"><i class="ri-stack-line"></i></button>
+                <button type="button" data-selection-action="replace" aria-label="Replace selected picture" title="Replace picture" hidden><i class="ri-upload-2-line"></i></button>
+                <button type="button" data-selection-action="edit-photo" aria-label="Edit selected picture" title="Edit picture" hidden><i class="ri-magic-line"></i></button>
+                <button type="button" data-selection-action="delete" aria-label="Delete selected item" title="Delete"><i class="ri-delete-bin-line"></i></button>
+              </div>
+              <canvas id="a4DesignCanvas" width="1240" height="1754" aria-label="A4 page editor"></canvas>
+              <textarea id="canvasTextEditor" class="canvas-text-editor" rows="1" maxlength="160" aria-label="Edit page text" hidden></textarea>
+              <button type="button" id="canvasTextMove" class="canvas-text-move" aria-label="Move selected text" title="Drag to move text" hidden><i class="ri-drag-move-2-line"></i></button>
+              <div class="selection-bounds" id="selectionBounds" role="group" aria-label="Resize selected item" hidden>
+                <button type="button" class="selection-resize-handle" data-resize-handle="nw" aria-label="Resize from top left"></button>
+                <button type="button" class="selection-resize-handle" data-resize-handle="n" aria-label="Resize from top"></button>
+                <button type="button" class="selection-resize-handle" data-resize-handle="ne" aria-label="Resize from top right"></button>
+                <button type="button" class="selection-resize-handle" data-resize-handle="w" aria-label="Resize from left"></button>
+                <button type="button" class="selection-resize-handle" data-resize-handle="e" aria-label="Resize from right"></button>
+                <button type="button" class="selection-resize-handle" data-resize-handle="sw" aria-label="Resize from bottom left"></button>
+                <button type="button" class="selection-resize-handle" data-resize-handle="s" aria-label="Resize from bottom"></button>
+                <button type="button" class="selection-resize-handle" data-resize-handle="se" aria-label="Resize from bottom right"></button>
+              </div>
+            </div>
+            
+            <div class="zoom-dock" role="group" aria-label="Zoom" title="Scroll over the page to zoom">
+              <button type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out (Ctrl −)"><i class="ri-subtract-line"></i></button>
+              <input type="range" id="zoomRange" min="1" max="400" value="60" step="1" aria-label="Zoom level">
+              <button type="button" id="zoomIn" aria-label="Zoom in" title="Zoom in (Ctrl +)"><i class="ri-add-line"></i></button>
+              <output id="zoomValue">60%</output>
+              <button type="button" id="zoomFit" class="zoom-fit" title="Fit page (Ctrl 0)">Fit</button>
+            </div>
+            <section class="book-page-dock" aria-label="Book pages and covers">
+              <div class="batch-heading">
+                <div class="book-page-dock-title"><strong>Book pages</strong><small id="batchCount">No pages added · covers are added when you publish</small></div>
+                <div class="book-page-dock-actions">
+                  <button type="button" class="page-dock-toggle page-selection-toggle" id="togglePageSelection" aria-label="Select pages" aria-pressed="false" title="Select pages">
+                    <i class="ri-checkbox-multiple-line" aria-hidden="true"></i><span>Select pages</span>
+                  </button>
+                  <button type="button" class="page-dock-toggle" id="togglePages" aria-label="Show page thumbnails" aria-expanded="false" aria-controls="batchStrip" title="Show page thumbnails">
+                    <i class="ri-arrow-up-s-line" aria-hidden="true"></i><span>Pages (<span id="pageToggleCount">0</span>)</span>
+                  </button>
+                  <div class="mobile-dock-toggles" aria-label="Mobile editor layout">
+                    <button type="button" class="mobile-dock-toggle" id="toggleMobileTools" aria-label="Hide tool bar" aria-expanded="true" aria-controls="editorToolButtons" title="Hide tool bar"><i class="ri-arrow-down-s-line" aria-hidden="true"></i><span>Tools</span></button>
+                  </div>
+                  <label class="btn btn-soft btn-sm upload-label" for="pdfInput"><i class="ri-file-pdf-2-line"></i> Add pages from a PDF</label>
+                </div>
+                <input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden>
+              </div>
+              <div class="page-selection-toolbar" id="pageSelectionToolbar" role="group" aria-label="Bulk page actions" hidden>
+                <span id="selectedPagesCount" role="status" aria-live="polite">0 selected</span>
+                <button type="button" class="btn btn-soft btn-sm" id="selectAllPages"><i class="ri-checkbox-multiple-line" aria-hidden="true"></i> Select all</button>
+                <button type="button" class="btn btn-soft btn-sm danger-text" id="deleteSelectedPages" disabled><i class="ri-delete-bin-line" aria-hidden="true"></i> Delete selected</button>
+              </div>
+              <div class="cover-sequence" aria-label="Book structure">
+                <figure class="cover-chip" id="frontCoverChip"><button type="button" class="cover-preview-button" id="editFrontCover" aria-label="Edit front cover details"><img id="frontCoverPreview" alt="Front cover preview"></button><figcaption>Front<small>Edit details</small></figcaption></figure>
+                <div class="batch-strip" id="batchStrip"><p class="batch-empty">Your new pages will appear here.</p></div>
+                <figure class="cover-chip" id="backCoverChip"><button type="button" class="cover-preview-button" id="editBackCover" aria-label="Edit back cover details"><img id="backCoverPreview" alt="Back cover preview"></button><figcaption>Back<small>Edit details</small></figcaption></figure>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+    
+    <section class="view" id="view-friends" data-view-panel="friends" hidden>
+      <div class="friends-page">
+        <header class="friends-heading">
+          <div>
+            <h1>Friends</h1>
+            <p class="section-description">Trips your friends shared.</p>
+          </div>
+          <div class="friends-heading-actions">
+            <button type="button" class="round-button" id="refreshFriendsFeed" aria-label="Refresh feed" title="Refresh feed"><i class="ri-refresh-line" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-primary friends-add-toggle" id="toggleFriendFinder" aria-expanded="false" aria-controls="friendFinder"><i class="ri-user-add-line" aria-hidden="true"></i> Add friend</button>
+          </div>
+        </header>
+        
+        <div class="friends-layout">
+          <div class="friends-main-column">
+            <div class="feed-card feed-composer" id="feedComposer" hidden>
+              <span class="friend-avatar" id="composerAvatar" aria-hidden="true">U</span>
+              <button type="button" class="composer-prompt" data-view="create" id="composerPrompt">Add a new book…</button>
+            </div>
+            <div class="feed-people" id="friendPeople" role="group" aria-label="Show books by person" hidden></div>
+            <div class="friends-feed-tools">
+              <label class="friends-feed-search">
+                <i class="ri-search-line" aria-hidden="true"></i>
+                <span class="sr-only">Search friends and shared books</span>
+                <input id="friendsFeedSearch" type="search" autocomplete="off" placeholder="Search friends or books">
+                <button type="button" id="clearFriendsFeedSearch" aria-label="Clear search" title="Clear search" hidden><i class="ri-close-line"></i></button>
+              </label>
+              <div class="feed-chips" id="friendsFeedChips" role="group" aria-label="Filter by theme" hidden></div>
+              <p class="friends-feed-count" id="friendsFeedCount" aria-live="polite">0 books</p>
+            </div>
+            <p class="friends-feed-status" id="friendsFeedStatus" role="status" aria-live="polite"></p>
+            <div class="friends-feed" id="friendBooks" role="feed" aria-label="Books shared by friends"></div>
+            
+            <section class="friends-state-card" id="friendsNoResults" hidden>
+              <span class="friends-state-icon" aria-hidden="true"><i class="ri-search-eye-line"></i></span>
+              <h2>No matches</h2>
+              <p>Try another name, username, title, or theme.</p>
+              <button class="btn btn-soft" type="button" id="resetFriendsSearch">Show all</button>
+            </section>
+            <section class="friends-state-card" id="friendsEmpty" hidden>
+              <span class="friends-state-icon" aria-hidden="true"><i class="ri-book-open-line"></i></span>
+              <h2 id="friendsEmptyTitle">Add friends</h2>
+              <p id="friendsEmptyCopy">Add friends by username. Their shared books will appear here.</p>
+              <button class="btn btn-primary" type="button" id="friendsEmptyAction"><i class="ri-user-search-line"></i> Find a friend</button>
+            </section>
+          </div>
+          
+          <aside class="friends-sidebar">
+            <section class="friends-side-card friend-finder-card" id="friendFinder">
+              <h2>Find a friend</h2>
+              <p class="friends-side-copy">Enter their username to add them.</p>
+              <form class="friend-add-form" id="friendAddForm">
+                <label class="sr-only" for="friendUsername">Friend username</label>
+                <div class="friend-username-wrap"><i class="ri-at-line" aria-hidden="true"></i><input id="friendUsername" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="24" placeholder="Username"></div>
+                <button class="btn btn-primary" type="submit"><i class="ri-user-add-line"></i> Add</button>
+              </form>
+              <p class="form-message" id="friendMessage" role="status" aria-live="polite"></p>
+            </section>
+            
+          </aside>
+        </div>
+      </div>
+    </section>
+    
+    <section class="view" id="view-more" data-view-panel="more" hidden>
+      <div class="section-head section-head-top"><div><p class="eyebrow">YOUR SPACE</p><h1>More</h1><p class="section-description">Your account, sharing, and app preferences.</p></div></div>
+      <div class="settings-column">
+        <section class="settings-card"><h2>Account &amp; profile</h2><div class="setting-row"><span class="setting-icon"><i class="ri-user-line"></i></span><div class="setting-copy"><strong id="accountName">Guest</strong><small id="accountHint">Sign in to sync your books and alerts</small></div><button class="btn btn-outline btn-sm" type="button" id="accountAuthButton">Log in / Sign up</button><button class="btn btn-soft btn-sm danger-text" type="button" id="logout" hidden>Log out</button></div></section>
+        <section class="settings-card"><h2>Book visibility</h2><p class="settings-help">Set the default visibility for new books. Anyone with a share link can open a shared book.</p><div class="privacy-options" role="radiogroup" aria-label="Default book visibility"><label class="privacy-option"><input type="radio" name="privacy" value="public"><span><strong>Public</strong><small>Anyone can view</small></span></label><label class="privacy-option"><input type="radio" name="privacy" value="friends"><span><strong>Friends</strong><small>Only friends can view</small></span></label><label class="privacy-option"><input type="radio" name="privacy" value="private"><span><strong>Only me</strong><small>Only you can view</small></span></label></div><p class="local-note"><i class="ri-information-line"></i> Sign in to sync this setting. You can change visibility for each book when publishing.</p></section>
+        <section class="settings-card"><h2>Preferences</h2><label class="toggle-row"><span><strong>Page sound</strong><small>Play a sound when pages turn</small></span><span class="switch"><input type="checkbox" id="soundSetting"><span class="slider"></span></span></label><div class="setting-row sound-upload-row"><span class="setting-icon"><i class="ri-music-2-line"></i></span><div class="setting-copy"><strong>Custom page sound</strong><small id="pageFlipSoundStatus">Using the built-in page sound.</small></div><label class="btn btn-outline btn-sm" id="pageFlipSoundUploadLabel" for="pageFlipSoundInput">Choose MP3</label><input id="pageFlipSoundInput" type="file" accept=".mp3,audio/mpeg" hidden><button type="button" class="text-button" id="removePageFlipSound" hidden>Remove</button></div><label class="toggle-row"><span><strong>Reduced motion</strong><small>Use simpler page transitions</small></span><span class="switch"><input type="checkbox" id="motionSetting"><span class="slider"></span></span></label><label class="toggle-row" id="bookCoversSettingRow"><span><strong>Show covers in editor</strong><small>Show cover previews beside the pages</small></span><span class="switch"><input type="checkbox" id="bookCoversSetting"><span class="slider"></span></span></label></section>
+        <section class="settings-card"><h2>Updates &amp; versions</h2><div class="setting-row"><span class="setting-icon"><i class="ri-refresh-line"></i></span><div class="setting-copy"><strong>App updates</strong><small id="updateStatus">Checking versions…</small></div><button class="btn btn-outline btn-sm" type="button" id="checkUpdates">Update</button></div><button type="button" class="setting-row catalog-open-row" id="openCatalog"><span class="setting-icon"><i class="ri-list-check-2"></i></span><span class="setting-copy"><strong>App catalog</strong><small>View release notes and changes</small></span><span class="evlib-pill">View</span></button><div class="version-row"><span>App version <strong id="appVersion">1.0.0</strong></span><span>Website version <strong id="websiteVersion">1.0.0</strong></span></div><p class="brand-footnote">A Lagalag project by <strong>ARCHERSTUDIO</strong>.</p></section>
       </div>
     </section>
   </main>
-
-  <script>
-    (function () {
-      const stagesEl = document.getElementById("stages");
-      const stageNodes = Array.from(stagesEl.querySelectorAll(".stage"));
-      const counterEl = document.getElementById("stageCounter");
-      const catalogList = document.getElementById("catalogList");
-      const catalogCount = document.getElementById("catalogCount");
-      const icons = ["ri-clipboard-line", "ri-hammer-line", "ri-upload-cloud-line", "ri-checkbox-circle-line"];
-
-      // Add new project updates here
-      const UPDATES = [
-        { date: "Dec 3", stage: "Building", text: "Book pages and editable snapshots now persist after refresh." },
-        { date: "Nov 30", stage: "Planning", text: "Project started" },
-      ];
-
-      function renderCatalog() {
-        catalogList.innerHTML = "";
-        UPDATES.forEach((item) => {
-          const li = document.createElement("li");
-          li.className = "catalog-item";
-          li.innerHTML = `
-            <span class="cat-date">${item.date}</span>
-            <span class="cat-badge">${item.stage}</span>
-            <span class="cat-text">${item.text}</span>
-          `;
-          catalogList.appendChild(li);
-        });
-        catalogCount.textContent = `${UPDATES.length} ${UPDATES.length === 1 ? "update" : "updates"}`;
-      }
-
-      function setStage(index) {
-        const clamped = Math.max(0, Math.min(stageNodes.length - 1, index));
-        const pct = (clamped / (stageNodes.length - 1)) * 100;
-        stagesEl.style.setProperty("--progress", pct + "%");
-
-        stageNodes.forEach((btn, i) => {
-          btn.classList.remove("done", "active", "pending");
-          const iconEl = btn.querySelector(".dot i");
-          const subEl = btn.querySelector(".sub");
-
-          if (i < clamped) {
-            btn.classList.add("done");
-            iconEl.className = "ri-check-line";
-            subEl.textContent = "Done";
-          } else if (i === clamped) {
-            btn.classList.add("active");
-            iconEl.className = icons[i];
-            subEl.textContent = "Active";
-          } else {
-            btn.classList.add("pending");
-            iconEl.className = icons[i];
-            subEl.textContent = "Pending";
-          }
-        });
-
-        counterEl.innerHTML = `Stage ${clamped + 1} / ${stageNodes.length} &bull; Project Deadline: Dec 15, 2026 (Tentative)`;
-      }
-
-      stageNodes.forEach((btn, i) => {
-        btn.addEventListener("click", () => setStage(i));
-      });
-
-      // Public helpers to update stage or push a new update item
-      window.setLagalagStage = setStage;
-      window.addLagalagUpdate = function (date, stage, text) {
-        UPDATES.unshift({ date, stage, text });
-        renderCatalog();
-      };
-
-      renderCatalog();
-      setStage(1); // 0 = Planning, 1 = Building, 2 = Publishing, 3 = Finished
-    })();
-  </script>
+  
+  <dialog id="bookDialog" class="book-dialog" aria-label="Book reader">
+    <div class="reader-shell">
+      <header class="reader-header"><button class="icon-button" id="closeReader" type="button" aria-label="Close book"><i class="ri-close-line"></i></button><div class="reader-title"><strong id="readerBookTitle">Book title</strong><small>LAGALAG NI KARL · ARCHERSTUDIO</small></div><div class="reader-header-actions"><button class="icon-button" id="shareBook" type="button" aria-label="Share public book link"><i class="ri-share-line"></i></button><button class="icon-button" id="focusBook" type="button" aria-label="Open focus mode" title="Open focus mode"><i class="ri-fullscreen-line"></i></button></div></header>
+      <div class="reader-activity" id="readerActivity" role="status" aria-live="polite" hidden>
+        <span class="activity-spinner" aria-hidden="true"></span><span id="readerActivityLabel"></span>
+      </div>
+      <div class="reader-loading" id="readerLoading" role="status" aria-live="polite" hidden><span class="loading-spinner" aria-hidden="true"></span><strong>Opening book…</strong><small>Loading pages</small></div>
+      <div class="book-stage" id="bookStage" hidden><button class="page-arrow" id="previousPage" type="button" aria-label="Previous page"><i class="ri-arrow-left-s-line"></i></button><div class="book-spread" id="bookSpread"><article class="book-page book-page-left" id="leftPage"><span class="page-kicker" id="leftPageKicker"></span><h2 id="leftPageHeading"></h2><p id="leftPageCopy"></p><img id="leftPageImage" class="reader-page-image" alt="" hidden><span class="page-number" id="leftPageNumber"></span></article><article class="book-page book-page-right" id="rightPage"><span class="page-kicker" id="rightPageKicker"></span><h2 id="rightPageHeading"></h2><p id="rightPageCopy"></p><img id="rightPageImage" class="reader-page-image" alt="" hidden><span class="page-number" id="rightPageNumber"></span></article></div><div id="flipbook" class="flipbook" hidden></div><button class="page-arrow" id="nextPage" type="button" aria-label="Next page"><i class="ri-arrow-right-s-line"></i></button></div>
+      <div class="reaction-bar" id="reactionBar" aria-label="React to this book" hidden><button type="button" data-emoji="❤️" aria-label="Heart this book">❤️ <span>0</span></button><button type="button" data-emoji="⭐" aria-label="Star this book">⭐ <span>0</span></button><button type="button" data-emoji="🔥" aria-label="Fire reaction">🔥 <span>0</span></button></div>
+      <footer class="reader-footer" id="readerFooter" hidden><span id="pageCounter" aria-live="polite">1 / 1</span><div class="reader-progress" role="progressbar" aria-label="Book progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="readerProgress"></span></div><button class="reader-next" id="readerNext" type="button">Next page <i class="ri-arrow-right-line"></i></button></footer>
+    </div>
+  </dialog>
+  <div id="walkthroughDialog" class="walkthrough-layer" hidden>
+    <div class="walkthrough-spotlight" id="walkthroughSpotlight" aria-hidden="true"></div>
+    <section class="walkthrough-shell" role="dialog" aria-modal="false" aria-labelledby="walkthroughTitle" aria-describedby="walkthroughCopy">
+      <header class="dialog-header"><div><p class="eyebrow">QUICK TOUR</p><h2 id="walkthroughTitle">Welcome</h2></div><button class="icon-button" type="button" id="closeWalkthrough" aria-label="Close tour"><i class="ri-close-line"></i></button></header>
+      <div class="walkthrough-art" id="walkthroughArt" aria-hidden="true"><i class="ri-compass-3-line"></i></div>
+      <p class="walkthrough-step" id="walkthroughStep" aria-live="polite">1 / 9</p>
+      <h3 id="walkthroughHeading">Your books</h3>
+      <p class="dialog-intro" id="walkthroughCopy"></p>
+      <div class="walkthrough-progress" id="walkthroughProgress" role="group" aria-label="Tour progress"></div>
+      <footer class="walkthrough-actions"><button class="btn btn-soft" type="button" id="walkthroughPrevious"><i class="ri-arrow-left-line"></i> Back</button><button class="btn btn-primary" type="button" id="walkthroughNext">Next <i class="ri-arrow-right-line"></i></button></footer>
+    </section>
+  </div>
+  <dialog id="authDialog" class="app-dialog auth-dialog" aria-labelledby="authTitle">
+    <div class="dialog-shell">
+      <header class="dialog-header"><div><p class="eyebrow">YOUR ACCOUNT</p><h2 id="authTitle">Welcome back</h2></div><button class="icon-button" type="button" data-close-dialog="authDialog" aria-label="Close sign in"><i class="ri-close-line"></i></button></header>
+      <p class="dialog-intro" id="authIntro">Sign in to sync your books and alerts.</p>
+      <div class="auth-tabs" role="tablist" aria-label="Account options"><button type="button" class="auth-tab active" data-auth-mode="login">Log in</button><button type="button" class="auth-tab" data-auth-mode="register">Register</button></div>
+      <form id="loginForm" class="auth-form" autocomplete="off">
+        <label class="field-label" for="loginUsername">Username</label><input id="loginUsername" class="text-input single-line-input" autocomplete="off" maxlength="24" required>
+        <label class="field-label" for="loginPassword">Password</label><input id="loginPassword" class="text-input single-line-input" type="password" autocomplete="off" maxlength="128" required>
+        <p class="form-message" id="loginMessage" role="status"></p><button class="btn btn-primary auth-submit" type="submit">Log in</button>
+      </form>
+      <form id="registerForm" class="auth-form" autocomplete="off" hidden>
+        <label class="field-label" for="registerUsername">Username</label><input id="registerUsername" class="text-input single-line-input" autocomplete="off" minlength="3" maxlength="24" pattern="[a-zA-Z0-9_.-]+" required>
+        <label class="field-label" for="registerFullName">Full name</label><input id="registerFullName" class="text-input single-line-input" autocomplete="off" maxlength="60" required>
+        <label class="field-label" for="registerEmail">Email</label><input id="registerEmail" class="text-input single-line-input" type="email" autocomplete="off" maxlength="120" required>
+        <label class="field-label" for="registerBirthday">Birthday</label><input id="registerBirthday" class="text-input single-line-input" type="date" autocomplete="off" required>
+        <label class="field-label" for="registerPassword">Password <span class="optional-label">12 characters minimum</span></label><input id="registerPassword" class="text-input single-line-input" type="password" autocomplete="off" minlength="12" maxlength="128" required>
+        <p class="form-message" id="registerMessage" role="status"></p><button class="btn btn-primary auth-submit" type="submit">Create account</button>
+      </form>
+      <form id="upgradeForm" class="auth-form" autocomplete="off" hidden>
+        <p class="settings-help">Use a new password with at least 12 characters.</p>
+        <label class="field-label" for="upgradePassword">New password</label><input id="upgradePassword" class="text-input single-line-input" type="password" autocomplete="off" minlength="12" maxlength="128" required>
+        <p class="form-message" id="upgradeMessage" role="status"></p><button class="btn btn-primary auth-submit" type="submit">Update password</button>
+      </form>
+      <p class="privacy-footnote"><i class="ri-lock-line"></i> Passwords are sent to the secure account service and are not saved in this browser.</p>
+    </div>
+  </dialog>
+  <dialog id="notificationDialog" class="app-dialog" aria-labelledby="notificationTitle">
+    <div class="dialog-shell"><header class="dialog-header"><div><p class="eyebrow">FRIENDS</p><h2 id="notificationTitle">Notifications</h2></div><div class="dialog-header-actions"><button type="button" class="text-button" id="markNotificationsRead">Mark all read</button><button class="icon-button" type="button" data-close-dialog="notificationDialog" aria-label="Close notifications"><i class="ri-close-line"></i></button></div></header><div class="notification-list" id="notificationList"><p class="empty-message">Sign in to see reactions and friend updates.</p></div></div>
+  </dialog>
+  <dialog id="updatesDialog" class="app-dialog" aria-labelledby="updatesTitle">
+    <div class="dialog-shell"><header class="dialog-header"><div><p class="eyebrow">LAGALAG CATALOG</p><h2 id="updatesTitle">App catalog</h2></div><button class="icon-button" type="button" data-close-dialog="updatesDialog" aria-label="Close catalog"><i class="ri-close-line"></i></button></header><div class="catalog-version" id="catalogVersion"></div><div class="catalog-list" id="catalogList"><p class="empty-message">Loading updates…</p></div></div>
+  </dialog>
+  <dialog id="confirmDialog" class="app-dialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+    <div class="dialog-shell"><header class="dialog-header"><div><p class="eyebrow">CHECK</p><h2 id="confirmTitle">Are you sure?</h2></div><button class="icon-button" type="button" data-close-dialog="confirmDialog" aria-label="Close confirmation"><i class="ri-close-line"></i></button></header><p class="dialog-intro" id="confirmMessage"></p><div class="dialog-actions"><button type="button" class="btn btn-soft" id="cancelConfirm">Keep editing</button><button type="button" class="btn btn-primary" id="acceptConfirm">Continue</button></div></div>
+  </dialog>
+  <dialog id="batchPageActionsDialog" class="app-dialog" aria-labelledby="batchPageActionsTitle" aria-describedby="batchPageActionsMessage">
+    <div class="dialog-shell"><header class="dialog-header"><div><p class="eyebrow">BOOK PAGE</p><h2 id="batchPageActionsTitle">Page options</h2></div><button class="icon-button" type="button" data-close-dialog="batchPageActionsDialog" aria-label="Close page options"><i class="ri-close-line"></i></button></header><p class="dialog-intro" id="batchPageActionsMessage">Copy, duplicate, move, or delete this page.</p><div class="dialog-actions page-actions-grid"><button type="button" class="btn btn-soft" id="copyBatchPage"><i class="ri-file-copy-line"></i> Copy page</button><button type="button" class="btn btn-soft" id="pasteBatchPage"><i class="ri-clipboard-line"></i> Paste after</button><button type="button" class="btn btn-soft" id="duplicateBatchPage"><i class="ri-file-copy-line"></i> Duplicate</button><button type="button" class="btn btn-soft" id="moveBatchPageEarlier"><i class="ri-arrow-left-line"></i> Move earlier</button><button type="button" class="btn btn-soft" id="moveBatchPageLater"><i class="ri-arrow-right-line"></i> Move later</button><button type="button" class="btn btn-soft" id="deleteBatchPage"><i class="ri-delete-bin-line"></i> Delete page</button></div></div>
+  </dialog>
+  <dialog id="shareLinkDialog" class="app-dialog" aria-labelledby="shareLinkTitle">
+    <div class="dialog-shell"><header class="dialog-header"><div><p class="eyebrow">SHARE BOOK</p><h2 id="shareLinkTitle">Your book link</h2></div><button class="icon-button" type="button" data-close-dialog="shareLinkDialog" aria-label="Close share link"><i class="ri-close-line"></i></button></header><p class="dialog-intro">Anyone with this link can open your book.</p><label class="sr-only" for="shareLinkInput">Book sharing link</label><input id="shareLinkInput" class="text-input single-line-input" type="text" readonly><div class="dialog-actions"><button type="button" class="btn btn-soft" data-close-dialog="shareLinkDialog">Done</button><button type="button" class="btn btn-primary" id="copyShareLink"><i class="ri-file-copy-line"></i> Copy link</button></div></div>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="./resources/js/lagalagnikarl.js"></script>
 </body>
 </html>

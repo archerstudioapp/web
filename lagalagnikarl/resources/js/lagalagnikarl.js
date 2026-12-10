@@ -13,8 +13,14 @@
   const GALLERY_STORAGE_KEY = "lagalag-photo-gallery-v1";
   const PHOTO_DATABASE_NAME = "lagalag-local-media-v1";
   const PHOTO_DATABASE_STORE = "photos";
+  const API_CACHE_DATABASE_NAME = "lagalag-api-cache-v1";
+  const API_CACHE_STORE = "api-cache";
   const BOOK_BATCH_MANIFEST_ID = "book-batch:manifest";
   const BOOK_BATCH_RECORD_PREFIX = "book-batch:page:";
+  const BOOK_UPLOAD_STATE_ID = "book-upload:state";
+  const BOOK_UPLOAD_COVER_PREFIX = "book-upload:cover:";
+  const BOOK_UPLOAD_SPACER_PREFIX = "book-upload:spacer:";
+  const BOOK_UPLOAD_ARCHIVE_PREFIX = "book-upload:archive:";
   const CUSTOM_PAGE_TURN_SOUND_ID = "settings:custom-page-turn-sound";
   const MAX_GALLERY_ITEMS = 12;
   const MAX_HISTORY_ENTRIES = 40;
@@ -24,14 +30,15 @@
   const VISITOR_KEY = "lagalag-visitor-v1";
   const API_URL = window.LAGALAG_API_URL || "https://script.google.com/macros/s/AKfycbxFpiI0SColWi5E-nP7fCvGkpkpTls37JrIbSiagsXetV_NC9yDqcfRIZpPdUB6-VIoWQ/exec";
   const walkthroughSteps = [
-    { icon: "ri-book-open-line", title: "Your books", copy: "Open Book to find your stories, filter them by type, and turn through their pages." },
-    { icon: "ri-palette-line", title: "Make an A4 page", copy: "Create gives you a portrait A4 page. Pick a color, paper look, or your own photo for the background." },
-    { icon: "ri-image-add-line", title: "Add your memories", copy: "Bring in pictures from your device or gallery. Add a full-page photo, then adjust its look with the photo tools." },
-    { icon: "ri-text", title: "Make it yours", copy: "Add and edit words, then move or resize them on the page. Layers let you reorder, hide, or lock each piece." },
-    { icon: "ri-map-pin-line", title: "Add travel details", copy: "Make a route stamp with today's date and your location, then add Polaroids or a single horizontal or vertical filmstrip." },
-    { icon: "ri-book-2-line", title: "Build your book", copy: "Add A4 pages or pages from a PDF. Every book gets a designed front and back cover, with your title, author, branding, and publication date on the front." },
-    { icon: "ri-share-line", title: "Read and share", copy: "Turn pages, react, or use focus mode for a quieter read. Share a link with the people you want to see it." },
-    { icon: "ri-settings-3-line", title: "Your space, your way", copy: "Choose who can see new books, manage your account, and adjust sound and motion in More." }
+    { icon: "ri-book-open-line", title: "Your books", copy: "Browse your stories here, filter them by type, then open a book to read or share it.", view: "book", target: "#bookFilter" },
+    { icon: "ri-palette-line", title: "Start a page", copy: "This opens a portrait A4 canvas. Add a page when you are ready, then build it with the editor tools.", view: "create", target: "#editorAddPage" },
+    { icon: "ri-image-add-line", title: "Add your memories", copy: "Add photos to your gallery, then place them on the canvas and adjust them with the photo tools.", view: "create", pane: "upload", target: "#galleryUploadLabel" },
+    { icon: "ri-text", title: "Make it yours", copy: "Add text to the page, then move or resize it directly on the canvas.", view: "create", pane: "text", target: "#addText" },
+    { icon: "ri-stack-line", title: "Arrange layers", copy: "Reorder page elements here, or hide and lock them while you work.", view: "create", pane: "layers", target: "#layersTourTarget" },
+    { icon: "ri-map-pin-line", title: "Add travel details", copy: "Create a travel stamp with today's date and location, then add a Polaroid or one horizontal or vertical filmstrip.", view: "create", pane: "travel", target: "#createTravelStamp" },
+    { icon: "ri-book-2-line", title: "Build your book", copy: "Quick Import adds photos as editable pages. Add or rearrange pages, review them, and publish only when you are ready.", view: "create", pane: "book", target: "#quickBookButton" },
+    { icon: "ri-share-line", title: "Read and share", copy: "Open a book from its cover to turn pages, react, use focus mode, or share its link.", view: "book", target: "#allBooks .book-tile", fallbackTarget: "#bookshelfHeading" },
+    { icon: "ri-settings-3-line", title: "Your space, your way", copy: "Manage your account, book visibility, and preferences like sound, motion, and cover previews in More.", view: "more", target: "#bookCoversSettingRow" }
   ];
 
   const settings = loadSettings();
@@ -39,9 +46,7 @@
   const books = [];
   const canvas = document.getElementById("a4DesignCanvas");
   const pageContext = canvas.getContext("2d");
-  const overflowCanvas = document.getElementById("overflowPreviewCanvas");
-  const overflowContext = overflowCanvas.getContext("2d");
-  let ctx = pageContext;
+  const ctx = pageContext;
   const toast = document.getElementById("toast");
   const dialog = document.getElementById("bookDialog");
   const items = [];
@@ -51,6 +56,7 @@
   let friendsFeedLoading = false;
   const galleryItems = loadGallery();
   const photoDatabasePromise = openPhotoDatabase();
+  const apiCacheDatabasePromise = openApiCacheDatabase();
   let photoStorageAvailable = true;
   const galleryReady = hydrateGallery().catch(function (error) {
     photoStorageAvailable = false;
@@ -59,6 +65,8 @@
   });
   let assetSearchResults = [];
   const batch = [];
+  let copiedBatchPage = null;
+  let isBatchMutating = false;
   const BOOK_THEME_PALETTES = {
     travel: { primary: "#718b70", dark: "#49634b", light: "#f1f5ed", accent: "#d8c28c", icon: "ri-compass-3-line", motif: "compass" },
     adventure: { primary: "#bb7552", dark: "#814d38", light: "#fbf0e8", accent: "#e7c58e", icon: "ri-mountain-line", motif: "mountain" },
@@ -74,6 +82,8 @@
     general: { primary: "#718596", dark: "#4b5e6b", light: "#edf2f5", accent: "#d7c38c", icon: "ri-book-open-line", motif: "book" }
   };
   let selectedBatchPageId = "";
+  const selectedBatchPageIds = new Set();
+  let pageSelectionMode = false;
   let editingBatchPageId = "";
   let preBatchEditSnapshot = null;
   let preBatchEditPane = "";
@@ -88,17 +98,28 @@
   let createReturnView = "home";
   let turningDirection = 0;
   let walkthroughIndex = 0;
+  let walkthroughOriginView = "";
+  let walkthroughHighlightedTarget = null;
+  let walkthroughRenderId = 0;
   let filmstripOrientation = "horizontal";
   let pageFlipInstance = null;
   let pageFlipPortrait = false;
   let pendingFlipImageLoadCancels = [];
   let apiReady = false;
+  let androidPushReady = false;
+  let pendingAndroidPushToken = "";
+  let androidDeviceKey = "";
+  let androidVersionInfo = null;
+  let resumableUploadsReady = false;
+  let backendCheckComplete = false;
+  let batchRestoreComplete = false;
   let networkActivityId = 0;
   let activeNetworkRequests = [];
   let backendVersion = "";
   let versionInfo = { versionName: "1.0.0", appVersion: "1.0.0", changeLog: "", siteChangeLog: "", apkUrl: "" };
   let notifications = [];
   let notificationsLoading = false;
+  let notificationsError = "";
   let notificationsRequestId = 0;
   let hasManuallyChosenShelfFilter = false;
   let toastTimer = 0;
@@ -117,7 +138,11 @@
   let markerCount = 0;
   let publishState = null;
   let isPublishing = false;
+  let publishProgressMessage = "";
+  let publishProgressIndeterminate = false;
+  let pendingPublishResumeStarted = false;
   let isAddingPage = false;
+  let isQuickGenerating = false;
   let isTurningPage = false;
   let bookOpenRequestId = 0;
   let undoHistory = [];
@@ -125,8 +150,6 @@
   let historySnapshot = null;
   let historyTimer = 0;
   let restoringHistory = false;
-  let renderingOverflowPreview = false;
-  let overflowPreviewBounds = null;
 
   function loadSettings() {
     try {
@@ -135,11 +158,13 @@
         displayName: typeof saved.displayName === "string" ? saved.displayName : "",
         privacy: ["public", "friends", "private"].includes(saved.privacy) ? saved.privacy : "public",
         sound: saved.sound !== false,
-        reducedMotion: saved.reducedMotion === true
+        reducedMotion: saved.reducedMotion === true,
+        showBookCoversInEditor: saved.showBookCoversInEditor === true,
+        showPageThumbnails: saved.showPageThumbnails === true
       };
     } catch (error) {
       console.error("Could not read Lagalag settings from this browser.", error);
-      return { displayName: "", privacy: "public", sound: true, reducedMotion: false };
+      return { displayName: "", privacy: "public", sound: true, reducedMotion: false, showBookCoversInEditor: false, showPageThumbnails: false };
     }
   }
 
@@ -162,7 +187,6 @@
     try {
       if (account) localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
       else localStorage.removeItem(ACCOUNT_KEY);
-      updateSavedState();
     } catch (error) {
       console.error("Could not save the Lagalag account session.", error);
       showToast("Your browser could not save the sign-in session. Try another browser or check storage settings.");
@@ -170,17 +194,8 @@
   }
 
   const apiActivityLabels = {
-    searchIllustrations: "Searching artwork…",
-    getIllustrationImage: "Fetching artwork…",
-    getIllustrationSvg: "Fetching artwork…",
-    getShelf: "Fetching books…",
-    getFriendsFeed: "Fetching shared books…",
-    getBook: "Fetching book pages…",
-    reactBook: "Posting reaction…",
     auth: "Updating account…",
     changePassword: "Updating password…",
-    getNotifications: "Fetching notifications…",
-    markNotificationsRead: "Updating notifications…",
     createBookBatch: "Posting book pages…",
     addFriend: "Updating friends…",
     logout: "Signing out…",
@@ -190,17 +205,60 @@
   function renderNetworkActivity() {
     const activity = activeNetworkRequests[activeNetworkRequests.length - 1];
     const isActive = Boolean(activity);
+    const hasPendingUpload = Boolean(publishState);
+    const showUpload = isPublishing || hasPendingUpload;
     const readerOpen = dialog.open;
     const topActivity = document.getElementById("topActivity");
     const readerActivity = document.getElementById("readerActivity");
     if (topActivity) {
-      document.getElementById("topActivityLabel").textContent = activity ? activity.label : "";
-      topActivity.hidden = !isActive || readerOpen;
+      document.getElementById("topActivityLabel").textContent = showUpload
+        ? (isPublishing ? "Publishing your book…" : "Book upload saved")
+        : (activity ? activity.label : "");
+      topActivity.classList.toggle("has-upload-progress", showUpload);
+      topActivity.hidden = !(isActive || showUpload) || (readerOpen && !showUpload);
+      const spinner = topActivity.querySelector(".activity-spinner");
+      spinner.hidden = !isActive && !isPublishing;
+      renderPublishProgress();
     }
     if (readerActivity) {
-      document.getElementById("readerActivityLabel").textContent = activity ? activity.label : "";
+      document.getElementById("readerActivityLabel").textContent = activity ? activity.label : (showUpload ? "Uploading your book…" : "");
       readerActivity.hidden = !isActive || !readerOpen;
     }
+  }
+
+  function renderPublishProgress() {
+    const progress = document.getElementById("uploadProgress");
+    if (!progress) return;
+    const active = isPublishing || Boolean(publishState);
+    progress.hidden = !active;
+    const resumeButton = document.getElementById("resumePublishButton");
+    resumeButton.hidden = !publishState || isPublishing;
+    resumeButton.textContent = account ? "Continue upload" : "Sign in to continue";
+    if (!active) return;
+
+    const pages = publishState && Array.isArray(publishState.pages) ? publishState.pages : [];
+    const total = (publishState ? pages.length : batch.length + 2) + 1;
+    const completed = publishState
+      ? publishState.stage === "complete"
+        ? total
+        : publishState.bookId
+          ? Math.min(total, 1 + publishState.nextPage)
+          : 0
+      : 0;
+    const percent = total ? Math.round(completed / total * 100) : 0;
+    const track = document.getElementById("uploadProgressTrack");
+    track.classList.toggle("is-indeterminate", publishProgressIndeterminate);
+    track.setAttribute("aria-valuenow", String(percent));
+    document.getElementById("uploadProgressBar").style.width = publishProgressIndeterminate ? "" : percent + "%";
+    document.getElementById("uploadProgressLabel").textContent = publishProgressMessage ||
+      (isPublishing ? "Preparing your book…" : "Book upload paused. Continue when ready.");
+    document.getElementById("uploadProgressValue").textContent = percent + "%";
+  }
+
+  function setPublishProgress(message, indeterminate) {
+    publishProgressMessage = message || "";
+    publishProgressIndeterminate = Boolean(indeterminate);
+    renderNetworkActivity();
   }
 
   function beginNetworkActivity(label) {
@@ -210,6 +268,13 @@
     return id;
   }
 
+  function updateNetworkActivity(id, label) {
+    const activity = activeNetworkRequests.find(function (request) { return request.id === id; });
+    if (!activity) return;
+    activity.label = label;
+    renderNetworkActivity();
+  }
+
   function endNetworkActivity(id) {
     activeNetworkRequests = activeNetworkRequests.filter(function (request) { return request.id !== id; });
     renderNetworkActivity();
@@ -217,7 +282,10 @@
 
   async function apiRequest(action, data) {
     if (!apiReady) throw new Error("This feature isn't ready yet. Please try again later.");
-    const activityId = beginNetworkActivity(apiActivityLabels[action] || "Syncing…");
+    const activityLabel = Object.prototype.hasOwnProperty.call(apiActivityLabels, action)
+      ? apiActivityLabels[action]
+      : "";
+    const activityId = activityLabel ? beginNetworkActivity(activityLabel) : null;
     try {
       const response = await fetch(API_URL, {
         method: "POST",
@@ -229,44 +297,276 @@
       if (!result || result.ok !== true) throw new Error(result && result.error ? result.error : "The account service rejected the request.");
       return result;
     } finally {
-      endNetworkActivity(activityId);
+      if (activityId !== null) endNetworkActivity(activityId);
     }
+  }
+
+  function callAndroidBridge(bridgeName, methodName, args) {
+    const bridge = window[bridgeName];
+    if (!bridge || typeof bridge[methodName] !== "function") return { available: false, value: null };
+    try {
+      return { available: true, value: bridge[methodName].apply(bridge, args || []) };
+    } catch (error) {
+      console.warn("Android bridge method failed: " + bridgeName + "." + methodName, error);
+      return { available: false, value: null };
+    }
+  }
+
+  function isAndroidApp() {
+    return Boolean(window.AndroidPush || window.AndroidIntent || window.AndroidHaptic || window.Android) ||
+      new URLSearchParams(location.search).get("app") === "1";
+  }
+
+  function createAndroidDeviceKey() {
+    if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      return Array.prototype.map.call(bytes, function (byte) {
+        return ("0" + byte.toString(16)).slice(-2);
+      }).join("");
+    }
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 20);
+  }
+
+  function getAndroidDeviceKey() {
+    if (androidDeviceKey) return androidDeviceKey;
+    try {
+      const existing = localStorage.getItem("lagalag-android-device-key");
+      if (existing && /^[A-Za-z0-9._:-]{16,128}$/.test(existing)) {
+        androidDeviceKey = existing;
+        return androidDeviceKey;
+      }
+      androidDeviceKey = createAndroidDeviceKey();
+      localStorage.setItem("lagalag-android-device-key", androidDeviceKey);
+    } catch (error) {
+      console.warn("Could not persist the Android device registration key.", error);
+      androidDeviceKey = createAndroidDeviceKey();
+    }
+    return androidDeviceKey;
+  }
+
+  async function copyTextToClipboard(text) {
+    const value = String(text || "");
+    if (callAndroidBridge("Android", "copyToClipboard", [value]).available) return;
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+      throw new Error("Copy isn't available here.");
+    }
+    await navigator.clipboard.writeText(value);
+  }
+
+  function setAndroidKeepScreenOn(enabled) {
+    callAndroidBridge("Android", "setKeepScreenOn", [Boolean(enabled)]);
+  }
+
+  function readAndroidVersionInfo() {
+    const result = callAndroidBridge("Android", "getVersionInfo");
+    if (!result.available || typeof result.value !== "string" || !result.value.trim()) return null;
+    try {
+      const version = JSON.parse(result.value);
+      const versionCode = Number(version && version.versionCode);
+      const versionName = String(version && version.versionName || "").trim();
+      if (!Number.isInteger(versionCode) || versionCode < 0 || !versionName) {
+        throw new Error("The Android app returned incomplete version information.");
+      }
+      return { versionCode: versionCode, versionName: versionName };
+    } catch (error) {
+      console.warn("Could not read the Android app version.", error);
+      return null;
+    }
+  }
+
+  function triggerAndroidHaptic(milliseconds) {
+    callAndroidBridge("AndroidHaptic", "vibrate", [Math.max(1, Math.min(1000, Number(milliseconds) || 12))]);
+  }
+
+  async function registerAndroidPushToken(token) {
+    if (typeof token !== "string" || !token.trim()) return;
+    pendingAndroidPushToken = token.trim();
+    if (!isAndroidApp() || !account || !apiReady || !androidPushReady) return;
+    try {
+      const result = await apiRequest("registerDevice", {
+        sessionToken: account.sessionToken,
+        key: getAndroidDeviceKey(),
+        dev: "Android",
+        token: pendingAndroidPushToken,
+        platform: "android",
+        prefs: JSON.stringify({ albumAlerts: true, friendAlerts: true }),
+        name: account.user.displayName || account.user.username
+      });
+      if (!result || result.ok !== true) throw new Error("The account service did not register this Android device.");
+    } catch (error) {
+      console.error("Could not register this Android device for notifications.", error);
+    }
+  }
+
+  function parseAndroidPayload(payload) {
+    if (typeof payload === "string") {
+      if (!payload.trim()) return null;
+      try {
+        payload = JSON.parse(payload);
+      } catch (error) {
+        console.warn("The Android notification payload wasn't valid JSON.", error);
+        return null;
+      }
+    }
+    return payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null;
+  }
+
+  function openAndroidBook(bookId, payload) {
+    const pageNumber = Number(payload.page || payload.pageNumber);
+    const pageIndex = Number.isInteger(pageNumber) && pageNumber > 0 ? pageNumber - 1 : null;
+    switchView("book");
+    openBook(
+      bookId,
+      payload.focus === true || String(payload.focus || "") === "1",
+      String(payload.shareToken || payload.token || ""),
+      null,
+      pageIndex
+    );
+  }
+
+  function handleAndroidOpen(payloadValue) {
+    const payload = parseAndroidPayload(payloadValue);
+    if (!payload) return;
+    const type = String(payload.type || payload.event || "").toLowerCase();
+    const bookId = String(payload.bookId || payload.albumId ||
+      ((type.indexOf("book") >= 0 || type.indexOf("album") >= 0) ? payload.entryId : "") || "").trim();
+    if (bookId) {
+      openAndroidBook(bookId, payload);
+      return;
+    }
+    if (type.indexOf("friend") >= 0) {
+      switchView("friends");
+      return;
+    }
+    switchView("book");
+    const notificationDialog = document.getElementById("notificationDialog");
+    if (!notificationDialog.open) notificationDialog.showModal();
+    renderNotifications();
+    if (account && apiReady) {
+      loadNotifications().catch(function (error) {
+        console.error("Could not refresh notifications opened from Android.", error);
+      });
+    }
+  }
+
+  function handleAndroidDeepLink(urlString) {
+    let url;
+    try {
+      url = new URL(String(urlString || ""), location.href);
+    } catch (error) {
+      console.warn("The Android deep link wasn't a valid URL.", error);
+      return false;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:" && url.protocol !== "file:") return false;
+    const isAppHost = url.hostname === "archerstudioapp.github.io" &&
+      /^\/web\/lagalagnikarl(?:\/|$)/.test(url.pathname);
+    if (url.origin !== location.origin && !isAppHost) return false;
+    const params = url.searchParams;
+    const bookId = String(params.get("book") || params.get("bookId") || "").trim();
+    if (bookId) {
+      openAndroidBook(bookId, {
+        page: params.get("page"),
+        focus: params.get("focus"),
+        token: params.get("token")
+      });
+      return true;
+    }
+    const view = params.get("view") || url.hash.replace(/^#/, "");
+    if (["home", "book", "create", "friends", "more"].indexOf(view) >= 0) {
+      switchView(view);
+      return true;
+    }
+    if (activeBook && params.has("page")) {
+      const pageNumber = Number(params.get("page"));
+      if (Number.isInteger(pageNumber) && pageNumber > 0) {
+        activePage = Math.min(pageNumber - 1, activeBook.pages.length - 1);
+        initializePageFlip();
+        renderReaderPage();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  window.onPushToken = function (token) {
+    registerAndroidPushToken(token);
+  };
+  window.onNativeOpen = handleAndroidOpen;
+  window.__handleLagalagDeepLink = handleAndroidDeepLink;
+  window.onNativeMessage = function (payloadValue) {
+    const payload = parseAndroidPayload(payloadValue);
+    if (!payload) return;
+    const title = String(payload.title || "Lagalag ni Karl");
+    const body = String(payload.body || "");
+    callAndroidBridge("AndroidPush", "showLocal", [title, body, JSON.stringify(payload)]);
+  };
+
+  function initializeAndroidIntegration() {
+    if (!isAndroidApp()) return false;
+    androidVersionInfo = readAndroidVersionInfo();
+    if (androidVersionInfo) {
+      document.getElementById("appVersion").textContent = androidVersionInfo.versionName;
+    }
+    const tokenResult = callAndroidBridge("AndroidPush", "getToken");
+    if (typeof tokenResult.value === "string" && tokenResult.value) registerAndroidPushToken(tokenResult.value);
+    const pendingResult = callAndroidBridge("AndroidPush", "consumePendingOpen");
+    if (typeof pendingResult.value === "string" && pendingResult.value) {
+      handleAndroidOpen(pendingResult.value);
+      return true;
+    }
+    return false;
   }
 
   async function checkBackend() {
     try {
-      const response = await fetch(API_URL + "?action=ping&_t=" + Date.now(), { cache: "no-store" });
+      await Promise.all([
+        loadShelf(false),
+        account ? loadNotifications(false) : Promise.resolve(),
+        account ? loadFriendsFeed(false) : Promise.resolve()
+      ]);
+      const activityId = beginNetworkActivity("Checking account service…");
+      let response;
+      try {
+        response = await fetch(API_URL + "?action=ping&_t=" + Date.now(), { cache: "no-store" });
+      } finally {
+        endNetworkActivity(activityId);
+      }
       if (!response.ok) throw new Error("HTTP " + response.status);
       const result = await response.json();
       backendVersion = String(result.version || "unknown");
-      apiReady = result.ok === true && Array.isArray(result.features) &&
-        result.features.indexOf("sessions") >= 0 &&
-        result.features.indexOf("persistentSessions") >= 0 &&
-        result.features.indexOf("pdfArchiveChunks") >= 0;
+      const features = Array.isArray(result.features) ? result.features : [];
+      apiReady = result.ok === true &&
+        features.indexOf("sessions") >= 0 &&
+        features.indexOf("persistentSessions") >= 0 &&
+        features.indexOf("pdfArchiveChunks") >= 0;
+      resumableUploadsReady = result.ok === true && features.indexOf("resumableUploads") >= 0;
+      androidPushReady = result.ok === true && features.indexOf("androidPush") >= 0;
       if (!apiReady) {
         document.getElementById("accountHint").textContent = "Books are getting a little update before sign-in is ready";
       }
       if (apiReady) {
         try {
           await loadShelf();
-          if (account) await Promise.all([loadNotifications(false), loadFriendsFeed()]);
+          if (account) await Promise.all([loadNotifications(), loadFriendsFeed()]);
         } catch (error) {
-          showToast(error.message || "The account service is online, but could not load your shelf.");
+          console.error("The account service is online, but could not load your shelf.", error);
         }
       }
       renderBackendStatus();
+      if (account && pendingAndroidPushToken && androidPushReady) {
+        registerAndroidPushToken(pendingAndroidPushToken);
+      }
     } catch (error) {
       apiReady = false;
+      androidPushReady = false;
+      resumableUploadsReady = false;
       backendVersion = "";
       renderBackendStatus(error);
+    } finally {
+      backendCheckComplete = true;
+      maybeResumePendingPublish();
     }
-  }
-
-  function updateSavedState() {
-    const savedState = document.getElementById("savedState");
-    savedState.innerHTML = account
-      ? '<i class="ri-user-smile-line"></i> @' + escapeHtml(account.user.username)
-      : '<i class="ri-device-line"></i> Device-only mode';
   }
 
   function setSidebarCollapsed(collapsed, persist) {
@@ -313,7 +613,6 @@
   function persistSettings() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-      updateSavedState();
     } catch (error) {
       console.error("Could not save Lagalag settings in this browser.", error);
       showToast("Your browser could not save this setting. Check its storage permissions.");
@@ -386,18 +685,44 @@
           database.createObjectStore(PHOTO_DATABASE_STORE, { keyPath: "id" });
         }
       };
-      request.onsuccess = function () { resolve(request.result); };
+      request.onsuccess = function () {
+        request.result.onversionchange = function () { request.result.close(); };
+        resolve(request.result);
+      };
       request.onerror = function () { reject(request.error || new Error("Picture storage couldn't be opened.")); };
       request.onblocked = function () { reject(new Error("Close other Lagalag tabs, then reload to open picture storage.")); };
     });
   }
 
-  function storePhotoRecords(records) {
+  function openApiCacheDatabase() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) {
+        reject(new Error("Offline account data isn't available in this browser."));
+        return;
+      }
+      const request = window.indexedDB.open(API_CACHE_DATABASE_NAME, 1);
+      request.onupgradeneeded = function () {
+        const database = request.result;
+        if (!database.objectStoreNames.contains(API_CACHE_STORE)) {
+          database.createObjectStore(API_CACHE_STORE, { keyPath: "id" });
+        }
+      };
+      request.onsuccess = function () {
+        request.result.onversionchange = function () { request.result.close(); };
+        resolve(request.result);
+      };
+      request.onerror = function () { reject(request.error || new Error("Offline account data couldn't be opened.")); };
+      request.onblocked = function () { reject(new Error("Close other Lagalag tabs, then reload to open offline account data.")); };
+    });
+  }
+
+  function storePhotoRecords(records, removedIds) {
     return photoDatabasePromise.then(function (database) {
       return new Promise(function (resolve, reject) {
         const transaction = database.transaction(PHOTO_DATABASE_STORE, "readwrite");
         const store = transaction.objectStore(PHOTO_DATABASE_STORE);
         records.forEach(function (record) { store.put(record); });
+        (removedIds || []).forEach(function (id) { store.delete(id); });
         transaction.oncomplete = resolve;
         transaction.onerror = function () { reject(transaction.error || new Error("A picture couldn't be saved.")); };
         transaction.onabort = function () { reject(transaction.error || new Error("A picture couldn't be saved.")); };
@@ -431,7 +756,68 @@
     });
   }
 
-  function persistBatchState(nextBatch, changedEntries, removedIds) {
+  function getApiCacheScope() {
+    if (!account) return "guest";
+    const user = account.user || {};
+    return "account:" + encodeURIComponent(String(user.userId || user.username || "").toLowerCase());
+  }
+
+  function getApiCacheId(resource, key, scope) {
+    return (scope || getApiCacheScope()) + "|" + resource + "|" + key;
+  }
+
+  function getBookCacheId(bookId, offset, limit, scope) {
+    return getApiCacheId("book", encodeURIComponent(bookId) + "|" + offset + "|" + limit, scope);
+  }
+
+  function readApiCache(id) {
+    return apiCacheDatabasePromise.then(function (database) {
+      return new Promise(function (resolve, reject) {
+        const request = database.transaction(API_CACHE_STORE, "readonly").objectStore(API_CACHE_STORE).get(id);
+        request.onsuccess = function () { resolve(request.result ? request.result.data : null); };
+        request.onerror = function () { reject(request.error || new Error("Saved account data couldn't be opened.")); };
+      });
+    }).catch(function (error) {
+      console.warn("Could not read saved account data.", error);
+      return null;
+    });
+  }
+
+  function writeApiCache(id, data) {
+    return apiCacheDatabasePromise.then(function (database) {
+      return new Promise(function (resolve, reject) {
+        const transaction = database.transaction(API_CACHE_STORE, "readwrite");
+        transaction.objectStore(API_CACHE_STORE).put({ id: id, data: data, updatedAt: Date.now() });
+        transaction.oncomplete = resolve;
+        transaction.onerror = function () { reject(transaction.error || new Error("Account data couldn't be saved on this device.")); };
+        transaction.onabort = function () { reject(transaction.error || new Error("Account data couldn't be saved on this device.")); };
+      });
+    }).catch(function (error) {
+      console.warn("Could not save account data for offline use.", error);
+    });
+  }
+
+  function deleteApiCacheForScope(scope) {
+    const prefix = scope + "|";
+    return apiCacheDatabasePromise.then(function (database) {
+      return new Promise(function (resolve, reject) {
+        const transaction = database.transaction(API_CACHE_STORE, "readwrite");
+        const store = transaction.objectStore(API_CACHE_STORE);
+        const request = store.openCursor();
+        request.onsuccess = function () {
+          const cursor = request.result;
+          if (!cursor) return;
+          if (String(cursor.key).indexOf(prefix) === 0) cursor.delete();
+          cursor.continue();
+        };
+        transaction.oncomplete = resolve;
+        transaction.onerror = function () { reject(transaction.error || new Error("Saved account data couldn't be cleared.")); };
+        transaction.onabort = function () { reject(transaction.error || new Error("Saved account data couldn't be cleared.")); };
+      });
+    });
+  }
+
+  function persistBatchState(nextBatch, changedEntries, removedIds, additionalRemovedIds) {
     return photoDatabasePromise.then(function (database) {
       return new Promise(function (resolve, reject) {
         const transaction = database.transaction(PHOTO_DATABASE_STORE, "readwrite");
@@ -439,6 +825,7 @@
         (removedIds || []).forEach(function (id) {
           store.delete(BOOK_BATCH_RECORD_PREFIX + id);
         });
+        (additionalRemovedIds || []).forEach(function (id) { store.delete(id); });
         (changedEntries || []).forEach(function (entry) {
           store.put({
             id: BOOK_BATCH_RECORD_PREFIX + entry.id,
@@ -712,7 +1099,7 @@
     }
     const titles = {
       upload: "Add pictures",
-      assets: "Search all assets",
+      assets: "Search assets",
       text: "Add or edit text",
       photo: "Edit selected picture",
       layout: "Choose a layout",
@@ -792,7 +1179,7 @@
     if (typeof value !== "string" || !value) return "";
     try {
       const url = new URL(value, baseUrl);
-      return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
+      return url.protocol === "https:" ? url.href : "";
     } catch (error) {
       return "";
     }
@@ -809,88 +1196,134 @@
       const card = document.createElement("article");
       card.className = "asset-result";
       const source = asset.assetProvider;
-      const previewUrl = source === "stickers" || source === "emotes"
-        ? resolveAssetUrl(asset.preview || asset.image, "https://stickerapi.sbs")
-        : resolveAssetUrl(asset.thumbnailUrl || asset.thumbnail || asset.previewUrl || asset.image, "https://getillustrations.com");
+      const previewUrl = resolveAssetUrl(asset.preview || asset.image, "https://api.openverse.org");
+      const placeholder = document.createElement("span");
+      placeholder.className = "asset-result-placeholder";
+      placeholder.innerHTML = '<i class="ri-image-line" aria-hidden="true"></i>';
       if (previewUrl) {
         const image = document.createElement("img");
         image.src = previewUrl;
         image.alt = "";
         image.loading = "lazy";
         image.referrerPolicy = "no-referrer";
+        image.addEventListener("error", function () {
+          if (image.parentNode) image.replaceWith(placeholder);
+        }, { once: true });
         card.appendChild(image);
       } else {
-        const placeholder = document.createElement("span");
-        placeholder.className = "asset-result-placeholder";
-        placeholder.innerHTML = '<i class="ri-image-line" aria-hidden="true"></i>';
         card.appendChild(placeholder);
       }
       const name = document.createElement("strong");
-      name.textContent = asset.name || asset.title ||
-        (typeof asset.tags === "string" ? asset.tags.split(",")[0].trim() : "") ||
-        (asset.pack && asset.pack.name) || "Untitled";
-      const category = document.createElement("small");
+      name.textContent = asset.name || asset.title || "Untitled";
+      const sourceUrl = resolveAssetUrl(asset.sourceUrl, source === "iconify" ? "https://iconify.design" : "https://api.openverse.org");
+      const category = document.createElement(sourceUrl && sourceUrl.indexOf("https://") === 0 ? "a" : "small");
       category.className = "asset-result-source";
-      category.textContent = source === "illustrations"
-        ? (asset.type === "icon" || asset.kind === "icon" ? "Icon" : "Illustration")
-        : source === "emotes" ? "Emote" : "Sticker";
+      category.textContent = source === "iconify"
+        ? "Icon · " + asset.collectionName + " · " + asset.licenseLabel
+        : "Openverse · " + asset.licenseLabel + (asset.creator ? " · " + asset.creator : "");
+      if (category.tagName === "A") {
+        category.href = sourceUrl;
+        category.target = "_blank";
+        category.rel = "noopener noreferrer";
+        category.title = "View source and license information";
+      }
       const addButton = document.createElement("button");
       addButton.type = "button";
       addButton.className = "btn btn-soft btn-sm";
       addButton.dataset.assetIndex = String(index);
       addButton.textContent = "Add to page";
-      if (source === "illustrations" && asset.hasAccess === false) {
-        addButton.disabled = true;
-        addButton.textContent = "Not in your plan";
-      }
       card.append(name, category, addButton);
       results.appendChild(card);
     });
   }
 
-  function getAssetCandidates(data, provider) {
-    const defaultType = provider === "illustrations" ? "illustration" : "";
-    let candidates = [];
-    if (Array.isArray(data)) candidates = data;
-    else if (data && Array.isArray(data.hits)) candidates = data.hits;
-    else if (data && Array.isArray(data.items)) candidates = data.items;
-    else if (data && Array.isArray(data.results)) candidates = data.results;
-    else if (data && data.results) {
-      const illustrations = Array.isArray(data.results.illustrations)
-        ? data.results.illustrations.map(function (asset) { return Object.assign({ type: "illustration" }, asset); })
-        : [];
-      const icons = Array.isArray(data.results.icons)
-        ? data.results.icons.map(function (asset) { return Object.assign({ type: "icon" }, asset); })
-        : [];
-      candidates = illustrations.concat(icons);
-    }
-    return candidates.slice(0, 24).map(function (asset) {
-      return Object.assign({ type: defaultType }, asset, { assetProvider: provider });
-    });
+  function assetSearchTokens(value) {
+    return String(value || "").toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  }
+
+  function getOpenverseCandidates(data, query) {
+    const assetTypeTerms = new Set([
+      "sticker", "stickers", "icon", "icons", "illustration", "illustrations",
+      "clipart", "image", "images", "photo", "photos", "emote", "emotes",
+      "emoji", "emojis", "png", "svg", "asset", "assets", "artwork"
+    ]);
+    const requestedTokens = assetSearchTokens(query);
+    const semanticTokens = requestedTokens.filter(function (token) { return !assetTypeTerms.has(token); });
+    const queryTokens = semanticTokens.length ? semanticTokens : requestedTokens;
+    const minimumMatches = Math.max(1, Math.ceil(queryTokens.length * 0.5));
+    return (Array.isArray(data.results) ? data.results : [])
+      .filter(function (asset) {
+        return asset && ["cc0", "pdm"].includes(String(asset.license || "").toLowerCase()) &&
+          asset.mature !== true && typeof asset.url === "string" && typeof asset.thumbnail === "string";
+      })
+      .map(function (asset) {
+        const title = String(asset.title || "Untitled image");
+        const tags = Array.isArray(asset.tags)
+          ? asset.tags.map(function (tag) { return tag && tag.name || ""; }).join(" ")
+          : "";
+        const contentTokens = new Set(assetSearchTokens(title + " " + tags));
+        const matchCount = queryTokens.filter(function (token) { return contentTokens.has(token); }).length;
+        return {
+          name: title,
+          image: asset.url,
+          preview: asset.thumbnail,
+          sourceUrl: asset.foreign_landing_url || asset.detail_url || "",
+          creator: String(asset.creator || ""),
+          licenseLabel: String(asset.license || "").toLowerCase() === "cc0" ? "CC0" : "Public Domain",
+          matchCount: matchCount,
+          relevance: matchCount + (title.toLocaleLowerCase().includes(query.toLocaleLowerCase()) ? 2 : 0),
+          assetProvider: "openverse"
+        };
+      })
+      .filter(function (asset) { return !queryTokens.length || asset.matchCount >= minimumMatches; })
+      .sort(function (first, second) { return second.relevance - first.relevance; })
+      .slice(0, 24);
   }
 
   async function searchAssetProvider(query, provider) {
-    if (provider === "illustrations") {
-      if (!account) throw new Error("Sign in to search illustrations and icons.");
-      const data = await apiRequest("searchIllustrations", {
-        sessionToken: account.sessionToken,
-        query: query,
-        type: "all",
-        limit: 24
-      });
-      return getAssetCandidates(data, provider);
+    if (provider === "openverse") {
+      const endpoint = new URL("https://api.openverse.org/v1/images/");
+      endpoint.searchParams.set("q", query);
+      endpoint.searchParams.set("page_size", "20");
+      endpoint.searchParams.set("license", "cc0,pdm");
+      endpoint.searchParams.set("filter_dead", "true");
+      endpoint.searchParams.set("mature", "false");
+      const response = await fetch(endpoint.href, { mode: "cors" });
+      if (!response.ok) throw new Error("Openverse image search is unavailable.");
+      return getOpenverseCandidates(await response.json(), query);
     }
-    const endpoint = new URL(provider === "emotes"
-      ? "https://stickerapi.sbs/api/emotes"
-      : "https://stickerapi.sbs/api/search");
-    endpoint.searchParams.set("q", query);
-    if (provider === "emotes") endpoint.searchParams.set("source", "all");
-    endpoint.searchParams.set("limit", "24");
+    const endpoint = new URL("https://api.iconify.design/search");
+    endpoint.searchParams.set("query", query);
+    endpoint.searchParams.set("limit", "32");
     const response = await fetch(endpoint.href, { mode: "cors" });
-    if (!response.ok) {
-      throw new Error((provider === "emotes" ? "Emote" : "Sticker") + " search is unavailable.");
-    }
-    return getAssetCandidates(await response.json(), provider);
+    if (!response.ok) throw new Error("Iconify icon search is unavailable.");
+    const data = await response.json();
+    const collections = data.collections || {};
+    return (Array.isArray(data.icons) ? data.icons : []).slice(0, 24).map(function (icon) {
+      if (typeof icon !== "string") return null;
+      const separator = icon.indexOf(":");
+      if (separator <= 0) return null;
+      const prefix = icon.slice(0, separator);
+      const iconName = icon.slice(separator + 1);
+      const collection = collections[prefix] || {};
+      const license = collection.license || {};
+      if (!license.title || !iconName) return null;
+      const imageUrl = new URL(
+        "https://api.iconify.design/" + encodeURIComponent(prefix) + "/" + encodeURIComponent(iconName) + ".svg"
+      );
+      imageUrl.searchParams.set("width", "128");
+      imageUrl.searchParams.set("height", "128");
+      imageUrl.searchParams.set("color", "#718b70");
+      return {
+        name: iconName.replace(/[-_]/g, " "),
+        image: imageUrl.href,
+        preview: imageUrl.href,
+        sourceUrl: license.url || collection.author && collection.author.url || "",
+        collectionName: collection.name || prefix,
+        licenseLabel: license.title,
+        assetProvider: "iconify"
+      };
+    }).filter(Boolean);
   }
 
   async function searchAssets(event) {
@@ -903,32 +1336,48 @@
     const button = document.getElementById("assetSearchButton");
     button.disabled = true;
     button.classList.add("is-loading");
-    setAssetSearchStatus("Searching stickers, emotes, illustrations, and icons...");
+    const providers = ["openverse", "iconify"];
+    const providerLabels = { openverse: "Openverse images", iconify: "Iconify icons" };
+    const providerResults = {};
     try {
-      const providers = ["stickers", "emotes"];
-      if (account) providers.push("illustrations");
-      const results = await Promise.allSettled(providers.map(function (provider) {
-        return searchAssetProvider(query, provider);
+      const cacheIds = providers.map(function (provider) {
+        return getApiCacheId("asset-search", provider + "|" + encodeURIComponent(query.toLowerCase()), "shared");
+      });
+      const cachedResults = await Promise.all(cacheIds.map(readApiCache));
+      let hasCachedResults = false;
+      cachedResults.forEach(function (results, index) {
+        if (!Array.isArray(results)) return;
+        providerResults[providers[index]] = results;
+        hasCachedResults = true;
+      });
+      if (hasCachedResults) {
+        renderAssetProviderResults(providerResults);
+        setAssetSearchStatus("Showing saved open assets while refreshing…");
+      } else {
+        setAssetSearchStatus("Searching CC0/public-domain images and openly licensed icons...");
+      }
+
+      const results = await Promise.allSettled(providers.map(async function (provider, index) {
+        const freshResults = await searchAssetProvider(query, provider);
+        await writeApiCache(cacheIds[index], freshResults);
+        return freshResults;
       }));
       const failedProviders = [];
-      assetSearchResults = [];
       results.forEach(function (result, index) {
-        if (result.status === "fulfilled") assetSearchResults.push.apply(assetSearchResults, result.value);
-        else failedProviders.push(providers[index]);
+        if (result.status === "fulfilled") providerResults[providers[index]] = result.value;
+        else failedProviders.push(providerLabels[providers[index]]);
       });
-      assetSearchResults = assetSearchResults.slice(0, 36);
-      renderAssetSearchResults();
+      const assets = renderAssetProviderResults(providerResults);
       const notes = [];
       if (failedProviders.length) {
         notes.push("Unavailable: " + failedProviders.join(", ") + ".");
       }
-      if (!account) notes.push("Sign in to include illustrations and icons.");
-      if (assetSearchResults.length) {
-        setAssetSearchStatus(assetSearchResults.length + " results. " + notes.join(" "));
+      if (assets.length) {
+        setAssetSearchStatus(assets.length + " open assets. " + notes.join(" "));
       } else if (failedProviders.length) {
-        setAssetSearchStatus("Search failed for " + failedProviders.join(", ") + ". Check your connection and try again. " + notes.filter(function (note) { return note.indexOf("Sign in") === 0; }).join(" "));
+        setAssetSearchStatus("Search failed for " + failedProviders.join(" and ") + ". Check your connection and try again.");
       } else {
-        setAssetSearchStatus("No matches this time. Try another word. " + notes.join(" "));
+        setAssetSearchStatus("No open matches this time. Try a more specific word. " + notes.join(" "));
       }
     } catch (error) {
       setAssetSearchStatus(error.message || "Search didn't work just now. Check your connection and try again.");
@@ -936,6 +1385,18 @@
       button.disabled = false;
       button.classList.remove("is-loading");
     }
+  }
+
+  function renderAssetProviderResults(providerResults) {
+    assetSearchResults = [];
+    const images = providerResults.openverse || [];
+    const icons = providerResults.iconify || [];
+    for (let index = 0; index < Math.max(images.length, icons.length) && assetSearchResults.length < 48; index += 1) {
+      if (images[index]) assetSearchResults.push(images[index]);
+      if (icons[index]) assetSearchResults.push(icons[index]);
+    }
+    renderAssetSearchResults();
+    return assetSearchResults;
   }
 
   function cleanSvgForCanvas(source) {
@@ -970,65 +1431,37 @@
     }
     setAssetSearchStatus("Getting your picture ready...");
     try {
-      let blob;
-      if (source === "stickers" || source === "emotes") {
-        const emotePreview = source === "emotes" &&
-          asset.source && asset.id
-          ? "/api/emote/" + encodeURIComponent(asset.source) + "/" + encodeURIComponent(asset.id) + "/preview"
-          : "";
-        const urls = [
-          resolveAssetUrl(emotePreview, "https://stickerapi.sbs"),
-          resolveAssetUrl(asset.image, "https://stickerapi.sbs"),
-          resolveAssetUrl(asset.preview, "https://stickerapi.sbs"),
-          resolveAssetUrl(asset.slug ? "/api/sticker/" + encodeURIComponent(asset.slug) + "/preview" : "", "https://stickerapi.sbs")
-        ].filter(function (url, index, list) { return url && list.indexOf(url) === index; });
-        for (const url of urls) {
-          try {
-            const response = await fetch(url, { mode: "cors" });
-            if (response.ok) {
-              blob = await response.blob();
-              if (blob.type.startsWith("image/")) break;
-            }
-          } catch (error) {
-            blob = null;
+      const baseUrl = source === "iconify" ? "https://api.iconify.design" : "https://api.openverse.org";
+      const urls = [asset.image, asset.preview].map(function (value) {
+        return resolveAssetUrl(value, baseUrl);
+      }).filter(function (url, index, list) { return url && list.indexOf(url) === index; });
+      let blob = null;
+      for (const url of urls) {
+        try {
+          const response = await fetch(url, { mode: "cors" });
+          if (!response.ok) continue;
+          const candidate = await response.blob();
+          if (candidate.type.startsWith("image/")) {
+            blob = candidate;
+            break;
           }
-        }
-        if (!blob) throw new Error(urls.length ? "This sticker couldn't be opened. Try another one." : "This sticker doesn't have a picture to add.");
-      } else {
-        if (!account) throw new Error("Sign in to add an illustration.");
-        const type = asset.type === "icon" || asset.kind === "icon" ? "icon" : "illustration";
-        if (asset.svgAvailable === false && asset.imageUrl) {
-          const imageUrl = resolveAssetUrl(asset.imageUrl, "https://getillustrations.com");
-          if (!imageUrl) throw new Error("This illustration doesn't have a picture to add.");
-          const imageData = await apiRequest("getIllustrationImage", {
-            sessionToken: account.sessionToken,
-            url: imageUrl
-          });
-          const response = await fetch(imageData.dataUrl);
-          blob = await response.blob();
-        } else {
-          if (!asset.id) throw new Error("This illustration is missing its picture link.");
-          const payload = await apiRequest("getIllustrationSvg", {
-            sessionToken: account.sessionToken,
-            type: type,
-            id: String(asset.id)
-          });
-          if (payload.svg_inline || payload.svg) {
-            const svgText = cleanSvgForCanvas(payload.svg_inline || payload.svg);
-            blob = new Blob([svgText], { type: "image/svg+xml" });
-          } else {
-            throw new Error("This illustration didn't include a picture file.");
-          }
+        } catch (error) {
+          blob = null;
         }
       }
+      if (!blob) throw new Error("This open asset couldn't be opened. Try another result.");
+      if (source === "iconify" || blob.type.indexOf("svg") >= 0) {
+        blob = new Blob([cleanSvgForCanvas(await blob.text())], { type: "image/svg+xml" });
+      }
       const data = await preparePhotoData(blob);
-      const assetName = asset.name || asset.title ||
-        (typeof asset.tags === "string" ? asset.tags.split(",")[0].trim() : "") || "Saved artwork";
+      const assetName = (asset.name || "Saved artwork") +
+        (source === "iconify" ? " (" + asset.licenseLabel + ")" : " (CC0/Public Domain)");
       const galleryId = await addPreparedPhotoToGallery(data, assetName);
       addPhotoDataToPage(data, galleryId);
+      const licenseNote = source === "iconify" ? asset.licenseLabel : "CC0/Public Domain";
       setAssetSearchStatus(galleryId
-        ? "Added to your page and gallery."
-        : "Added to the page. Your gallery couldn't save another copy.");
+        ? "Added to your page and gallery · " + licenseNote + "."
+        : "Added to the page · " + licenseNote + ". Your gallery couldn't save another copy.");
     } catch (error) {
       setAssetSearchStatus(error.message || "This picture couldn't be added. Try another one.");
     }
@@ -1330,7 +1763,7 @@
         .find(function (element) { return element.dataset.feedReaction === emoji; });
       if (next) next.focus({ preventScroll: true });
     } catch (error) {
-      showToast(error.message || "Could not save your reaction.");
+      console.error("Could not save the feed reaction.", error);
     } finally {
       button.disabled = false;
       button.removeAttribute("aria-busy");
@@ -1890,6 +2323,100 @@
         makeTemplateText("A note from this day.", .08, .73, 38, .82),
         makeTemplateText("Add one more little detail here.", .08, .84, 38, .82)
       ];
+    } else if (templateName === "hero") {
+      nextItems = [
+        makeTemplateText("TRAVEL NOTES · A DAY TO REMEMBER", .08, .045, 28, .84),
+        makeTemplateImage(.06, .12, .88, 0, false, .64),
+        makeTemplateText("A moment worth keeping", .08, .79, 52, .84),
+        makeTemplateText("Write a little note about what made this day special.", .08, .88, 30, .84)
+      ];
+    } else if (templateName === "triptych") {
+      nextItems = [
+        makeTemplateText("THREE MOMENTS", .08, .04, 46, .84),
+        makeTemplateImage(.07, .16, .38, 0, false, .19),
+        makeTemplateText("The first thing we saw.", .52, .18, 34, .41),
+        makeTemplateImage(.55, .42, .38, 1, false, .19),
+        makeTemplateText("A favorite detail from the day.", .07, .44, 34, .42),
+        makeTemplateImage(.07, .68, .38, 2, false, .19),
+        makeTemplateText("One last memory to take home.", .52, .7, 34, .41)
+      ];
+    } else if (templateName === "grid4") {
+      nextItems = [
+        makeTemplateText("LITTLE COLLECTIONS", .08, .04, 44, .84),
+        makeTemplateImage(.07, .14, .4, 0, false, .34),
+        makeTemplateImage(.53, .14, .4, 1, false, .34),
+        makeTemplateImage(.07, .55, .4, 2, false, .34),
+        makeTemplateImage(.53, .55, .4, 3, false, .34),
+        makeTemplateText("Four snapshots from one lovely day.", .08, .92, 28, .84)
+      ];
+      nextItems[0].align = "center";
+      nextItems[5].align = "center";
+    } else if (templateName === "photoEssay") {
+      nextItems = [
+        makeTemplateText("A PLACE IN THE SUN", .08, .04, 44, .84),
+        makeTemplateImage(.08, .13, .84, 0, false, .42),
+        makeTemplateText("Tell the story behind this view. What did you notice first?", .08, .59, 34, .84),
+        makeTemplateImage(.08, .75, .38, 1, false, .15),
+        makeTemplateImage(.54, .75, .38, 2, false, .15),
+        makeTemplateText("Add a final thought or a favorite detail.", .08, .92, 27, .84)
+      ];
+    } else if (templateName === "quote") {
+      nextItems = [
+        makeTemplateText("“Some places stay with you.”", .1, .07, 58, .8),
+        makeTemplateImage(.14, .28, .72, 0, false, .48),
+        makeTemplateText("A photo that brings the whole day back.", .1, .79, 32, .8),
+        makeTemplateText("PLACE · DATE", .1, .9, 25, .8, "#71816f")
+      ];
+      nextItems[0].align = "center";
+      nextItems[3].align = "center";
+    } else if (templateName === "postcard") {
+      nextItems = [
+        makeTemplateImage(.06, .06, .88, 0, false, .57),
+        makeTemplateText("GREETINGS FROM HERE", .08, .68, 46, .84),
+        makeTemplateText("Write a short postcard note to remember this place.", .08, .78, 34, .84),
+        makeTemplateText("YOUR JOURNEY · PLACE · DATE", .08, .92, 25, .84, "#71816f")
+      ];
+    } else if (templateName === "panorama") {
+      nextItems = [
+        makeTemplateText("THE VIEW FROM HERE", .08, .04, 44, .84),
+        makeTemplateImage(.07, .14, .86, 0, false, .27),
+        makeTemplateText("The first view of the day.", .07, .43, 29, .86),
+        makeTemplateImage(.07, .53, .86, 1, false, .27),
+        makeTemplateText("The last light before heading home.", .07, .82, 29, .86),
+        makeTemplateText("PLACE · DATE", .07, .92, 24, .86, "#71816f")
+      ];
+    } else if (templateName === "timeline") {
+      nextItems = [
+        makeTemplateText("A DAY IN THREE PARTS", .08, .04, 44, .84),
+        makeTemplateImage(.06, .15, .36, 0, false, .25),
+        makeTemplateText("MORNING\nA fresh start and the first stop.", .49, .17, 32, .44),
+        makeTemplateText("AFTERNOON\nA small adventure worth remembering.", .06, .47, 31, .44),
+        makeTemplateImage(.57, .46, .37, 1, false, .25),
+        makeTemplateImage(.06, .77, .36, 2, false, .18),
+        makeTemplateText("EVENING\nOne last favorite moment.", .49, .79, 31, .44)
+      ];
+    } else if (templateName === "contactSheet") {
+      nextItems = [
+        makeTemplateText("SIX FRAMES FROM THE ROAD", .08, .04, 40, .84),
+        makeTemplateImage(.06, .15, .27, 0, false, .31),
+        makeTemplateImage(.365, .15, .27, 1, false, .31),
+        makeTemplateImage(.67, .15, .27, 2, false, .31),
+        makeTemplateImage(.06, .56, .27, 3, false, .31),
+        makeTemplateImage(.365, .56, .27, 4, false, .31),
+        makeTemplateImage(.67, .56, .27, 5, false, .31),
+        makeTemplateText("A few small things that made the day.", .08, .9, 27, .84)
+      ];
+      nextItems[0].align = "center";
+      nextItems[7].align = "center";
+    } else if (templateName === "journal") {
+      nextItems = [
+        makeTemplateText("FIELD NOTES", .08, .04, 46, .84),
+        makeTemplateImage(.07, .14, .53, 0, false, .52),
+        makeTemplateImage(.64, .14, .29, 1, false, .24),
+        makeTemplateImage(.64, .42, .29, 2, false, .24),
+        makeTemplateText("What I want to remember about this place.", .07, .71, 36, .86),
+        makeTemplateText("PLACE · DATE · A LITTLE DETAIL", .07, .91, 24, .86, "#71816f")
+      ];
     } else if (templateName === "filmstrip") {
       nextItems = filmstripItems;
     } else if (templateName === "polaroid") {
@@ -1900,8 +2427,8 @@
         3: [{ x: .06, y: .12, width: .53, height: .7 }, { x: .62, y: .12, width: .32, height: .32 }, { x: .62, y: .5, width: .32, height: .32 }],
         4: [{ x: .06, y: .08, width: .42, height: .39 }, { x: .52, y: .08, width: .42, height: .39 }, { x: .06, y: .53, width: .42, height: .39 }, { x: .52, y: .53, width: .42, height: .39 }]
       };
-      const polaroidGroupId = makeItemId();
       positionsByCount[count].forEach(function (position, index) {
+        const polaroidGroupId = makeItemId();
         const imageItem = makeTemplateImage(
           position.x, position.y, position.width, index, index % 2 === 0, position.height
         );
@@ -1955,13 +2482,68 @@
     return "#" + ((red << 16) | (green << 8) | blue).toString(16).padStart(6, "0");
   }
 
-  function renderWalkthroughStep() {
+  function setWalkthroughTarget(target) {
+    if (walkthroughHighlightedTarget) walkthroughHighlightedTarget.classList.remove("walkthrough-target");
+    walkthroughHighlightedTarget = target;
+    if (walkthroughHighlightedTarget) walkthroughHighlightedTarget.classList.add("walkthrough-target");
+  }
+
+  function positionWalkthrough() {
+    const layer = document.getElementById("walkthroughDialog");
+    if (layer.hidden) return;
+    const spotlight = document.getElementById("walkthroughSpotlight");
+    const card = layer.querySelector(".walkthrough-shell");
+    const target = walkthroughHighlightedTarget;
+    if (!target || !target.getClientRects().length) {
+      spotlight.hidden = true;
+      card.style.left = Math.max(12, (window.innerWidth - card.offsetWidth) / 2) + "px";
+      card.style.top = Math.max(12, (window.innerHeight - card.offsetHeight) / 2) + "px";
+      return;
+    }
+
+    spotlight.hidden = false;
+    const rect = target.getBoundingClientRect();
+    const padding = 7;
+    spotlight.style.left = rect.left - padding + "px";
+    spotlight.style.top = rect.top - padding + "px";
+    spotlight.style.width = rect.width + padding * 2 + "px";
+    spotlight.style.height = rect.height + padding * 2 + "px";
+
+    const margin = 12;
+    const gap = 16;
+    const cardRect = card.getBoundingClientRect();
+    const cardWidth = cardRect.width;
+    const cardHeight = cardRect.height;
+    const right = rect.right + gap;
+    const left = rect.left - cardWidth - gap;
+    let cardLeft = right + cardWidth <= window.innerWidth - margin
+      ? right
+      : left >= margin
+        ? left
+        : rect.left + (rect.width - cardWidth) / 2;
+    let cardTop;
+    if (rect.bottom + gap + cardHeight <= window.innerHeight - margin) {
+      cardTop = rect.bottom + gap;
+    } else if (rect.top - gap - cardHeight >= margin) {
+      cardTop = rect.top - gap - cardHeight;
+    } else {
+      cardTop = rect.top + rect.height / 2 < window.innerHeight / 2
+        ? window.innerHeight - cardHeight - margin
+        : margin;
+    }
+    card.style.left = Math.max(margin, Math.min(window.innerWidth - cardWidth - margin, cardLeft)) + "px";
+    card.style.top = Math.max(margin, Math.min(window.innerHeight - cardHeight - margin, cardTop)) + "px";
+  }
+
+  async function renderWalkthroughStep() {
+    const renderId = ++walkthroughRenderId;
     const step = walkthroughSteps[walkthroughIndex];
     document.getElementById("walkthroughArt").innerHTML = '<i class="' + step.icon + '"></i>';
     document.getElementById("walkthroughStep").textContent = (walkthroughIndex + 1) + " / " + walkthroughSteps.length;
     document.getElementById("walkthroughHeading").textContent = step.title;
     document.getElementById("walkthroughCopy").textContent = step.copy;
     document.getElementById("walkthroughPrevious").disabled = walkthroughIndex === 0;
+    document.getElementById("walkthroughNext").disabled = true;
     document.getElementById("walkthroughNext").innerHTML = walkthroughIndex === walkthroughSteps.length - 1
       ? 'Let’s make a page <i class="ri-arrow-right-line"></i>'
       : 'Next <i class="ri-arrow-right-line"></i>';
@@ -1973,12 +2555,65 @@
       dot.setAttribute("aria-hidden", "true");
       progress.appendChild(dot);
     });
+
+    setWalkthroughTarget(null);
+    if (step.view === "create") {
+      switchView("create");
+      if (walkthroughOriginView) createReturnView = walkthroughOriginView;
+      if (step.pane) openEditorToolsPane(step.pane);
+      else closeEditorToolsPanel();
+    } else {
+      closeEditorToolsPanel();
+      switchView(step.view);
+    }
+
+    await new Promise(function (resolve) {
+      window.requestAnimationFrame(function () { window.requestAnimationFrame(resolve); });
+    });
+    if (step.pane && window.matchMedia && window.matchMedia("(max-width: 700px)").matches) {
+      await new Promise(function (resolve) { window.setTimeout(resolve, 320); });
+    }
+    if (renderId !== walkthroughRenderId) return;
+
+    let target = document.querySelector(step.target);
+    if ((!target || !target.getClientRects().length) && step.fallbackTarget) target = document.querySelector(step.fallbackTarget);
+    if (!target || !target.getClientRects().length) {
+      console.error("Walkthrough target is unavailable: " + step.target);
+      showToast("This tour step could not find its highlighted control.");
+      document.getElementById("walkthroughNext").disabled = false;
+      positionWalkthrough();
+      return;
+    }
+    target.scrollIntoView({ block: "center", inline: "nearest", behavior: "auto" });
+    await new Promise(function (resolve) { window.requestAnimationFrame(resolve); });
+    if (renderId !== walkthroughRenderId) return;
+    setWalkthroughTarget(target);
+    positionWalkthrough();
+    document.getElementById("walkthroughNext").disabled = false;
   }
 
   function openWalkthrough() {
     walkthroughIndex = 0;
+    const activePanel = document.querySelector("[data-view-panel].active");
+    walkthroughOriginView = activePanel ? activePanel.dataset.viewPanel : "home";
+    document.getElementById("walkthroughDialog").hidden = false;
     renderWalkthroughStep();
-    document.getElementById("walkthroughDialog").showModal();
+    document.getElementById("closeWalkthrough").focus();
+  }
+
+  function closeWalkthrough(restoreFocus) {
+    const activePanel = document.querySelector("[data-view-panel].active");
+    if (activePanel && activePanel.dataset.viewPanel === "create" && walkthroughOriginView) createReturnView = walkthroughOriginView;
+    walkthroughRenderId += 1;
+    setWalkthroughTarget(null);
+    document.getElementById("walkthroughDialog").hidden = true;
+    document.getElementById("walkthroughSpotlight").hidden = true;
+    walkthroughOriginView = "";
+    if (restoreFocus === false || !activePanel) return;
+    const focusTarget = Array.from(document.querySelectorAll('.nav-btn[data-view="' + activePanel.dataset.viewPanel + '"]'))
+      .find(function (button) { return button.getClientRects().length > 0; });
+    if (focusTarget) focusTarget.focus({ preventScroll: true });
+    else if (activePanel.dataset.viewPanel === "create") document.getElementById("editorAddPage").focus({ preventScroll: true });
   }
 
   function bindWheelToHorizontalScroll(element) {
@@ -2028,8 +2663,29 @@
     if (apiReady && name === "friends" && account) loadFriendsFeed();
   }
 
-  async function loadShelf() {
-    const result = await apiRequest("getShelf", { sessionToken: account ? account.sessionToken : "" });
+  async function loadShelf(refresh) {
+    const scope = getApiCacheScope();
+    const cacheId = getApiCacheId("shelf", "all", scope);
+    const cached = await readApiCache(cacheId);
+    const hasCachedShelf = Boolean(cached && Array.isArray(cached.myBooks) && Array.isArray(cached.publicBooks));
+    if (scope !== getApiCacheScope()) return;
+    if (hasCachedShelf) renderShelfData(cached);
+    if (!apiReady || refresh === false) return;
+    try {
+      const result = await apiRequest("getShelf", { sessionToken: account ? account.sessionToken : "" });
+      if (scope !== getApiCacheScope()) return;
+      if (!result || !Array.isArray(result.myBooks) || !Array.isArray(result.publicBooks)) {
+        throw new Error("The account service returned an invalid bookshelf.");
+      }
+      await writeApiCache(cacheId, result);
+      renderShelfData(result);
+    } catch (error) {
+      if (!hasCachedShelf) throw error;
+      console.warn("Could not refresh the bookshelf; showing saved books.", error);
+    }
+  }
+
+  function renderShelfData(result) {
     const mineBooks = result.myBooks || [];
     const publicBooks = result.publicBooks || [];
     const serverBooks = mineBooks.map(function (book) {
@@ -2053,47 +2709,69 @@
     }
     renderFilteredBooks();
     document.getElementById("shelfNote").textContent = account
-      ? "Your books sync with your account."
+      ? ""
       : "Sign in to sync the books you publish.";
   }
 
-  async function loadFriendsFeed() {
+  async function loadFriendsFeed(refresh) {
     const requestId = ++friendsFeedRequestId;
-    const status = document.getElementById("friendsFeedStatus");
     if (!account) {
       friendsFeedBooks = [];
       friendsFeedLoading = false;
-      status.textContent = "";
       renderFriendsFeed();
       return;
     }
+    const scope = getApiCacheScope();
+    const cacheId = getApiCacheId("friends-feed", "all", scope);
+    const cached = await readApiCache(cacheId);
+    const hasCachedFeed = Boolean(cached && Array.isArray(cached.books));
+    if (requestId !== friendsFeedRequestId || scope !== getApiCacheScope()) return;
+    if (hasCachedFeed) {
+      friendsFeedBooks = mapFriendsFeedBooks(cached.books);
+      friendsFeedLoading = false;
+      renderFriendsFeed();
+    }
+    if (!apiReady || refresh === false) {
+      status.textContent = "";
+      return;
+    }
     status.textContent = "Refreshing your circle…";
-    friendsFeedLoading = true;
-    renderFriendsFeed();
+    if (!hasCachedFeed) {
+      friendsFeedLoading = true;
+      renderFriendsFeed();
+    }
     try {
       const result = await apiRequest("getFriendsFeed", { sessionToken: account.sessionToken });
-      if (requestId !== friendsFeedRequestId) return;
-      friendsFeedBooks = result.books.map(function (book) {
-        return Object.assign({}, book, {
-          id: book.bookId,
-          author: book.ownerName || book.ownerUsername,
-          color: "#819b83",
-          icon: "ri-book-open-line",
-          pageCount: Number(book.pageCount) || 0,
-          pages: [],
-          serverBook: true
-        });
-      }).sort(function (first, second) { return getFeedTimestamp(second) - getFeedTimestamp(first); });
+      if (requestId !== friendsFeedRequestId || scope !== getApiCacheScope()) return;
+      if (!result || !Array.isArray(result.books)) throw new Error("The account service returned an invalid friends feed.");
+      await writeApiCache(cacheId, result);
+      friendsFeedBooks = mapFriendsFeedBooks(result.books);
       friendsFeedLoading = false;
       status.textContent = "";
       renderFriendsFeed();
     } catch (error) {
-      if (requestId !== friendsFeedRequestId) return;
+      if (requestId !== friendsFeedRequestId || scope !== getApiCacheScope()) return;
       friendsFeedLoading = false;
       renderFriendsFeed();
-      status.textContent = "Your circle couldn't be refreshed. Try again in a moment.";
-      showToast(error.message || "Could not load the friends feed.");
+      status.textContent = hasCachedFeed
+        ? "Showing saved books. Your circle couldn't be refreshed."
+        : "Your circle couldn't be refreshed. Try again in a moment.";
+      console.error("Could not load the friends feed.", error);
     }
+  }
+
+  function mapFriendsFeedBooks(booksToMap) {
+    return booksToMap.map(function (book) {
+      return Object.assign({}, book, {
+        id: book.bookId,
+        author: book.ownerName || book.ownerUsername,
+        color: "#819b83",
+        icon: "ri-book-open-line",
+        pageCount: Number(book.pageCount) || 0,
+        pages: [],
+        serverBook: true
+      });
+    }).sort(function (first, second) { return getFeedTimestamp(second) - getFeedTimestamp(first); });
   }
 
   function renderProfile() {
@@ -2108,18 +2786,89 @@
     document.getElementById("publishPrivacy").value = toApiPrivacy(settings.privacy);
     document.getElementById("soundSetting").checked = settings.sound;
     document.getElementById("motionSetting").checked = settings.reducedMotion;
+    document.getElementById("bookCoversSetting").checked = settings.showBookCoversInEditor;
     document.body.classList.toggle("reduced-motion", settings.reducedMotion);
-    document.getElementById("privacySummary").textContent = settings.privacy === "friends" ? "Friends can view: On" : "Friends can view: Off";
-    document.getElementById("privacyNote").textContent = settings.privacy === "friends"
-      ? "Your friends can see books you publish with Friends visibility. Share links can still be viewed by anyone who has the link."
-      : "Friends visibility is off for new books. You can choose Friends visibility for an individual book while publishing.";
+    document.getElementById("createLayout").classList.toggle("book-covers-visible", settings.showBookCoversInEditor);
     renderFriendsFeed();
-    updateSavedState();
   }
 
-  async function openBook(bookId, focusMode, shareToken, sourceTile) {
+  function buildBookFromApiResult(bookId, shareToken, sourceBook, result) {
+    if (!result || !result.book) throw new Error("The account service returned an invalid book.");
+    const pageCount = Number(result.pageCount || result.book.pageCount) || (result.pages || []).length;
+    const pages = new Array(pageCount);
+    if (sourceBook && Array.isArray(sourceBook.pages)) {
+      sourceBook.pages.forEach(function (page, index) {
+        if (index < pages.length && page) pages[index] = page;
+      });
+    }
+    (result.pages || []).forEach(function (page, index) {
+      const pageIndex = Number(page.pageNumber) > 0 ? Number(page.pageNumber) - 1 : Number(result.pageOffset || 0) + index;
+      if (pageIndex >= 0 && pageIndex < pages.length) pages[pageIndex] = page;
+    });
+    return Object.assign({}, sourceBook || {}, result.book, {
+      id: bookId,
+      author: result.book.ownerName || result.book.ownerUsername || "Lagalag ni Karl",
+      color: sourceBook && sourceBook.color || "#819b83",
+      icon: sourceBook && sourceBook.icon || "ri-book-open-line",
+      pages: pages,
+      pageCount: pageCount,
+      shareToken: shareToken || (sourceBook && sourceBook.shareToken) || "",
+      serverBook: true
+    });
+  }
+
+  async function displayOpenedBook(book, focusMode, requestId, resetPage, initialPage) {
+    if (!book) throw new Error("That book isn't available in this browser.");
+    if (!Array.isArray(book.pages) || !book.pages.length) throw new Error("This book doesn't have any pages ready yet.");
+    if (requestId !== bookOpenRequestId) return;
+
+    if (!book.serverBook) {
+      try {
+        const counts = JSON.parse(localStorage.getItem("lagalag-reactions:" + book.id) || "{}");
+        book.reactions = { counts: counts };
+        book.myReactions = Object.keys(counts).reduce(function (result, emoji) {
+          result[emoji] = Number(counts[emoji]) > 0;
+          return result;
+        }, {});
+      } catch (error) {
+        console.warn("Could not read local book reactions.", error);
+      }
+    }
+    const previousPage = activeBook && activeBook.id === book.id ? activePage : 0;
+    activeBook = book;
+    activePage = Number.isInteger(initialPage) && initialPage >= 0
+      ? Math.min(initialPage, book.pages.length - 1)
+      : resetPage ? 0 : Math.min(previousPage, book.pages.length - 1);
+    setAndroidKeepScreenOn(true);
+    isTurningPage = false;
+    document.getElementById("readerBookTitle").textContent = book.title;
+    dialog.classList.toggle("focus-mode", Boolean(focusMode));
+    syncFocusButton();
+    document.getElementById("bookStage").hidden = false;
+    initializePageFlip();
+    if (pageFlipInstance) {
+      const activityId = beginNetworkActivity("Preparing book pages…");
+      try {
+        await ensureFlipPageImagesLoaded(book, activePage, Math.min(book.pages.length, activePage + (pageFlipPortrait ? 1 : 2)));
+      } catch (error) {
+        console.warn("Some opening pages are still loading.", error);
+      } finally {
+        endNetworkActivity(activityId);
+      }
+      if (requestId !== bookOpenRequestId) return;
+    }
+    document.getElementById("readerLoading").hidden = true;
+    renderReaderPage();
+    renderReactions();
+    document.getElementById("reactionBar").hidden = false;
+    document.getElementById("readerFooter").hidden = false;
+  }
+
+  async function openBook(bookId, focusMode, shareToken, sourceTile, initialPage) {
     const requestId = ++bookOpenRequestId;
     let found = books.find(function (book) { return book.id === bookId; });
+    const cacheScope = getApiCacheScope();
+    let displayedCachedBook = false;
     const readerLoading = document.getElementById("readerLoading");
     const bookStage = document.getElementById("bookStage");
     const reactionBar = document.getElementById("reactionBar");
@@ -2137,92 +2886,69 @@
     }
 
     try {
-      if (found && found.serverBook || !found && apiReady) {
+      const serverBook = Boolean(found && found.serverBook) || !found;
+      if (serverBook) {
+        const effectiveShareToken = shareToken || (found && found.shareToken) || "";
         const requestAllPages = found && String(found.privacy || "").toUpperCase() === "PUBLIC";
+        const pageLimit = requestAllPages ? 50 : 4;
+        let cachedLimit = pageLimit;
+        let initialCacheId = getBookCacheId(bookId, 0, cachedLimit, cacheScope);
+        let cachedResult = await readApiCache(initialCacheId);
+        if (!cachedResult && pageLimit === 50) {
+          cachedLimit = 4;
+          initialCacheId = getBookCacheId(bookId, 0, cachedLimit, cacheScope);
+          cachedResult = await readApiCache(initialCacheId);
+        }
+        if (requestId !== bookOpenRequestId || cacheScope !== getApiCacheScope()) return;
+        if (cachedResult && cachedResult.book && Array.isArray(cachedResult.pages)) {
+          found = buildBookFromApiResult(bookId, effectiveShareToken, found, cachedResult);
+          await displayOpenedBook(found, focusMode, requestId, true, initialPage);
+          displayedCachedBook = Boolean(activeBook && activeBook.id === bookId);
+        }
+        if (!apiReady) {
+          if (!displayedCachedBook) throw new Error("This book isn't available offline yet.");
+          return;
+        }
+
+        const freshCacheId = getBookCacheId(bookId, 0, pageLimit, cacheScope);
         const result = await apiRequest("getBook", {
           bookId: bookId,
           sessionToken: account ? account.sessionToken : "",
-          shareToken: shareToken || "",
+          shareToken: effectiveShareToken,
           pageOffset: 0,
-          pageLimit: requestAllPages ? 50 : 4
+          pageLimit: pageLimit
         });
-        const pageCount = Number(result.pageCount || result.book.pageCount) || (result.pages || []).length;
-        const pages = new Array(pageCount);
-        (result.pages || []).forEach(function (page, index) {
-          const pageIndex = Number(page.pageNumber) > 0 ? Number(page.pageNumber) - 1 : index;
-          if (pageIndex >= 0 && pageIndex < pages.length) pages[pageIndex] = page;
-        });
-        if (String(result.book.privacy || "").toUpperCase() === "PUBLIC" && pages.filter(Boolean).length < pageCount) {
-          const offset = pages.filter(Boolean).length;
+        if (requestId !== bookOpenRequestId || cacheScope !== getApiCacheScope()) return;
+        if (cacheScope !== "guest" || String(result.book.privacy || "").toUpperCase() === "PUBLIC") {
+          await writeApiCache(freshCacheId, result);
+        }
+        found = buildBookFromApiResult(bookId, effectiveShareToken, found, result);
+        if (String(result.book.privacy || "").toUpperCase() === "PUBLIC" && found.pages.filter(Boolean).length < found.pageCount) {
+          const offset = found.pages.filter(Boolean).length;
+          const remainingLimit = Math.min(50 - offset, found.pageCount - offset);
+          const remainingCacheId = getBookCacheId(bookId, offset, remainingLimit, cacheScope);
           const remaining = await apiRequest("getBook", {
             bookId: bookId,
             sessionToken: account ? account.sessionToken : "",
-            shareToken: shareToken || "",
+            shareToken: effectiveShareToken,
             pageOffset: offset,
-            pageLimit: Math.min(50 - offset, pageCount - offset)
+            pageLimit: remainingLimit
           });
-          (remaining.pages || []).forEach(function (page, index) {
-            const pageIndex = Number(page.pageNumber) > 0 ? Number(page.pageNumber) - 1 : offset + index;
-            if (pageIndex >= offset && pageIndex < pages.length) pages[pageIndex] = page;
-          });
-        }
-        found = Object.assign({}, found || {}, result.book, {
-          id: bookId,
-          author: result.book.ownerName || result.book.ownerUsername || "Lagalag ni Karl",
-          color: found && found.color || "#819b83",
-          icon: found && found.icon || "ri-book-open-line",
-          pages: pages,
-          pageCount: pageCount,
-          shareToken: shareToken || (found && found.shareToken) || "",
-          serverBook: true
-        });
-      }
-      if (!found) throw new Error("That book isn't available in this browser.");
-      if (!Array.isArray(found.pages) || !found.pages.length) throw new Error("This book doesn't have any pages ready yet.");
-      if (requestId !== bookOpenRequestId) return;
-
-      if (!found.serverBook) {
-        try {
-          const counts = JSON.parse(localStorage.getItem("lagalag-reactions:" + found.id) || "{}");
-          found.reactions = { counts: counts };
-          found.myReactions = Object.keys(counts).reduce(function (result, emoji) {
-            result[emoji] = Number(counts[emoji]) > 0;
-            return result;
-          }, {});
-        } catch (error) {
-          console.warn("Could not read local book reactions.", error);
+          if (requestId !== bookOpenRequestId || cacheScope !== getApiCacheScope()) return;
+          if (cacheScope !== "guest" || String(remaining.book.privacy || "").toUpperCase() === "PUBLIC") {
+            await writeApiCache(remainingCacheId, remaining);
+          }
+          found = buildBookFromApiResult(bookId, effectiveShareToken, found, remaining);
         }
       }
-      activeBook = found;
-      activePage = 0;
-      isTurningPage = false;
-      document.getElementById("readerBookTitle").textContent = found.title;
-      dialog.classList.toggle("focus-mode", Boolean(focusMode));
-      syncFocusButton();
-      bookStage.hidden = false;
-      initializePageFlip();
-      if (pageFlipInstance) {
-        const activityId = beginNetworkActivity("Preparing book pages…");
-        try {
-          await ensureFlipPageImagesLoaded(found, 0, Math.min(found.pages.length, pageFlipPortrait ? 1 : 2));
-        } catch (error) {
-          console.warn("Some opening pages are still loading.", error);
-          showToast(error.message || "Some book pages are still loading.");
-        } finally {
-          endNetworkActivity(activityId);
-        }
-        if (requestId !== bookOpenRequestId) return;
-      }
-      readerLoading.hidden = true;
-      renderReaderPage();
-      renderReactions();
-      reactionBar.hidden = false;
-      readerFooter.hidden = false;
+      await displayOpenedBook(found, focusMode, requestId, !displayedCachedBook, initialPage);
     } catch (error) {
       if (requestId === bookOpenRequestId) {
-        activeBook = null;
-        dialog.close();
-        showToast(error.message || "That book couldn't be opened. Please try again.");
+        if (!displayedCachedBook) {
+          activeBook = null;
+          dialog.close();
+        }
+        console.error("That book couldn't be opened.", error);
       }
     } finally {
       if (sourceTile) {
@@ -2597,9 +3323,9 @@
       }
       renderReactions();
       syncFeedReactions(activeBook);
-      if (apiReady && account) loadNotifications(false);
+      if (apiReady && account) loadNotifications();
     } catch (error) {
-      showToast(error.message || "Could not save your reaction.");
+      console.error("Could not save the reaction.", error);
     } finally {
       button.disabled = false;
       button.classList.remove("is-loading");
@@ -2752,17 +3478,45 @@
     }
     if (!needsPages) return;
 
-    const result = await apiRequest("getBook", {
-      bookId: book.bookId || book.id,
-      sessionToken: account ? account.sessionToken : "",
-      shareToken: book.shareToken || "",
-      pageOffset: start,
-      pageLimit: end - start
-    });
-    (result.pages || []).forEach(function (page, index) {
-      const pageIndex = Number(page.pageNumber) > 0 ? Number(page.pageNumber) - 1 : start + index;
-      if (pageIndex >= start && pageIndex < end) book.pages[pageIndex] = page;
-    });
+    const scope = getApiCacheScope();
+    const pageLimit = end - start;
+    const cacheId = getBookCacheId(book.bookId || book.id, start, pageLimit, scope);
+    const cached = await readApiCache(cacheId);
+    function mergePages(result) {
+      (result.pages || []).forEach(function (page, index) {
+        const pageIndex = Number(page.pageNumber) > 0 ? Number(page.pageNumber) - 1 : start + index;
+        if (pageIndex >= start && pageIndex < end) book.pages[pageIndex] = page;
+      });
+    }
+    if (cached && Array.isArray(cached.pages)) mergePages(cached);
+    const hasCachedPages = Array.from({ length: pageLimit }, function (_, index) {
+      return Boolean(book.pages[start + index]);
+    }).every(Boolean);
+    if (!apiReady) {
+      if (hasCachedPages) return;
+      throw new Error("Those pages aren't available offline yet.");
+    }
+    let result;
+    try {
+      result = await apiRequest("getBook", {
+        bookId: book.bookId || book.id,
+        sessionToken: account ? account.sessionToken : "",
+        shareToken: book.shareToken || "",
+        pageOffset: start,
+        pageLimit: pageLimit
+      });
+      if (scope !== getApiCacheScope()) throw new Error("Your account changed while the book was loading.");
+      if (scope !== "guest" || String(result.book && result.book.privacy || "").toUpperCase() === "PUBLIC") {
+        await writeApiCache(cacheId, result);
+      }
+      mergePages(result);
+    } catch (error) {
+      if (hasCachedPages && scope === getApiCacheScope()) {
+        console.warn("Could not refresh saved book pages; showing the cached pages.", error);
+        return;
+      }
+      throw error;
+    }
     for (let pageIndex = start; pageIndex < end; pageIndex += 1) {
       if (!book.pages[pageIndex]) throw new Error("Those pages aren't available yet. Please try again.");
     }
@@ -2854,6 +3608,7 @@
       renderReaderPage();
       return;
     }
+    triggerAndroidHaptic(16);
     isTurningPage = false;
     turningDirection = 0;
     const spread = document.getElementById("bookSpread");
@@ -2890,14 +3645,18 @@
     button.classList.add("is-loading");
     button.setAttribute("aria-busy", "true");
     try {
-      if (navigator.share) {
+      const nativeShare = callAndroidBridge("AndroidIntent", "shareText", [
+        book.title + " · Lagalag ni Karl",
+        "A little book from Lagalag ni Karl",
+        url.toString()
+      ]);
+      if (nativeShare.available) {
+        return;
+      } else if (navigator.share) {
         await navigator.share({ title: book.title + " · Lagalag ni Karl", text: "A little book from Lagalag ni Karl", url: url.toString() });
-      } else if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(url.toString());
-        showToast("Book link copied.");
       } else {
-        document.getElementById("shareLinkInput").value = url.toString();
-        document.getElementById("shareLinkDialog").showModal();
+        await copyTextToClipboard(url.toString());
+        showToast("Book link copied.");
       }
     } catch (error) {
       if (error && error.name === "AbortError") return;
@@ -3122,6 +3881,12 @@
       item.x += (nextX - bounds.x) / A4_WIDTH;
       item.y += (nextY - bounds.y) / A4_HEIGHT;
     });
+    if (selected.groupType === "filmstrip" && Number.isFinite(selected.groupX) && Number.isFinite(selected.groupY)) {
+      groupItems.forEach(function (item) {
+        item.groupX += deltaX / A4_WIDTH;
+        item.groupY += deltaY / A4_HEIGHT;
+      });
+    }
     drawCanvas(true);
     saveDraft();
   }
@@ -3171,83 +3936,94 @@
     }
   }
 
+  async function persistDraftRevision(revision) {
+    try {
+      await galleryReady;
+      if (!photoStorageAvailable) throw new Error("Picture storage isn't available.");
+      const mediaRecords = [];
+      let nextBackgroundAssetId = backgroundAssetId;
+      if (backgroundImageData) {
+        nextBackgroundAssetId = nextBackgroundAssetId || "background:page";
+        mediaRecords.push({ id: nextBackgroundAssetId, data: backgroundImageData });
+      }
+      const savedItems = items.map(function (item) {
+        const savedItem = {
+          id: item.id,
+          type: item.type,
+          text: item.text,
+          color: item.color,
+          font: item.font,
+          align: item.align,
+          size: item.size,
+          x: item.x,
+          y: item.y,
+          width: item.width,
+          height: item.height,
+          initialWidth: item.initialWidth,
+          initialHeight: item.initialHeight,
+          filter: item.filter,
+          adjustments: item.adjustments,
+          markerNumber: item.markerNumber,
+          frameStyle: item.frameStyle || "",
+          groupId: item.groupId || "",
+          groupType: item.groupType || "",
+          groupIndex: Number.isFinite(item.groupIndex) ? item.groupIndex : null,
+          groupCount: Number.isFinite(item.groupCount) ? item.groupCount : null,
+          groupOrientation: item.groupOrientation || "",
+          groupX: Number.isFinite(item.groupX) ? item.groupX : null,
+          groupY: Number.isFinite(item.groupY) ? item.groupY : null,
+          groupWidth: Number.isFinite(item.groupWidth) ? item.groupWidth : null,
+          groupHeight: Number.isFinite(item.groupHeight) ? item.groupHeight : null,
+          caption: item.caption || "",
+          galleryId: item.galleryId || "",
+          assetId: item.assetId || "",
+          isPlaceholder: item.isPlaceholder === true,
+          locked: item.locked === true,
+          visible: item.visible !== false,
+          fullPage: item.fullPage === true
+        };
+        if (item.type === "image" && !item.galleryId && item.imageData) {
+          savedItem.assetId = item.assetId || "item:" + item.id;
+          mediaRecords.push({ id: savedItem.assetId, data: item.imageData });
+        }
+        return savedItem;
+      });
+      await storePhotoRecords(mediaRecords);
+      if (revision !== draftSaveRevision) return false;
+      const draft = {
+        backgroundColor: backgroundColor,
+        backgroundAssetId: nextBackgroundAssetId,
+        backgroundAdjustments: backgroundAdjustments,
+        showGrid: document.getElementById("showGrid").checked,
+        snapToGrid: document.getElementById("snapToGrid").checked,
+        title: document.getElementById("bookTitle").value,
+        category: document.getElementById("bookCategory").value,
+        privacy: document.getElementById("publishPrivacy").value,
+        items: savedItems
+      };
+      backgroundAssetId = nextBackgroundAssetId;
+      localStorage.setItem(EDITOR_STORAGE_KEY, JSON.stringify(draft));
+      return true;
+    } catch (error) {
+      console.error("Could not save this page on the device.", error);
+      showToast("This page couldn't be saved on this device. Check its storage settings and try again.");
+      return false;
+    }
+  }
+
+  function saveDraftImmediately() {
+    if (editingBatchPageId) return Promise.resolve(false);
+    window.clearTimeout(draftSaveTimer);
+    const revision = ++draftSaveRevision;
+    return persistDraftRevision(revision);
+  }
+
   function saveDraft() {
     if (editingBatchPageId) return;
     scheduleEditorHistory();
     window.clearTimeout(draftSaveTimer);
     const revision = ++draftSaveRevision;
-    draftSaveTimer = window.setTimeout(async function () {
-      try {
-        await galleryReady;
-        if (!photoStorageAvailable) throw new Error("Picture storage isn't available.");
-        const mediaRecords = [];
-        let nextBackgroundAssetId = backgroundAssetId;
-        if (backgroundImageData) {
-          nextBackgroundAssetId = nextBackgroundAssetId || "background:page";
-          mediaRecords.push({ id: nextBackgroundAssetId, data: backgroundImageData });
-        }
-        const savedItems = items.map(function (item) {
-          const savedItem = {
-            id: item.id,
-            type: item.type,
-            text: item.text,
-            color: item.color,
-            font: item.font,
-            align: item.align,
-            size: item.size,
-            x: item.x,
-            y: item.y,
-            width: item.width,
-            height: item.height,
-            initialWidth: item.initialWidth,
-            initialHeight: item.initialHeight,
-            filter: item.filter,
-            adjustments: item.adjustments,
-            markerNumber: item.markerNumber,
-            frameStyle: item.frameStyle || "",
-            groupId: item.groupId || "",
-            groupType: item.groupType || "",
-            groupIndex: Number.isFinite(item.groupIndex) ? item.groupIndex : null,
-            groupCount: Number.isFinite(item.groupCount) ? item.groupCount : null,
-            groupOrientation: item.groupOrientation || "",
-            groupX: Number.isFinite(item.groupX) ? item.groupX : null,
-            groupY: Number.isFinite(item.groupY) ? item.groupY : null,
-            groupWidth: Number.isFinite(item.groupWidth) ? item.groupWidth : null,
-            groupHeight: Number.isFinite(item.groupHeight) ? item.groupHeight : null,
-            caption: item.caption || "",
-            galleryId: item.galleryId || "",
-            assetId: item.assetId || "",
-            isPlaceholder: item.isPlaceholder === true,
-            locked: item.locked === true,
-            visible: item.visible !== false,
-            fullPage: item.fullPage === true
-          };
-          if (item.type === "image" && !item.galleryId && item.imageData) {
-            savedItem.assetId = item.assetId || "item:" + item.id;
-            mediaRecords.push({ id: savedItem.assetId, data: item.imageData });
-          }
-          return savedItem;
-        });
-        await storePhotoRecords(mediaRecords);
-        if (revision !== draftSaveRevision) return;
-        const draft = {
-          backgroundColor: backgroundColor,
-          backgroundAssetId: nextBackgroundAssetId,
-            backgroundAdjustments: backgroundAdjustments,
-          showGrid: document.getElementById("showGrid").checked,
-          snapToGrid: document.getElementById("snapToGrid").checked,
-          title: document.getElementById("bookTitle").value,
-          category: document.getElementById("bookCategory").value,
-          privacy: document.getElementById("publishPrivacy").value,
-          items: savedItems
-        };
-        backgroundAssetId = nextBackgroundAssetId;
-        localStorage.setItem(EDITOR_STORAGE_KEY, JSON.stringify(draft));
-      } catch (error) {
-        console.error("Could not save this page on the device.", error);
-        showToast("This page couldn't be saved on this device. Check its storage settings and try again.");
-      }
-    }, 250);
+    draftSaveTimer = window.setTimeout(function () { persistDraftRevision(revision); }, 250);
   }
 
   async function restoreDraft() {
@@ -3510,62 +4286,7 @@
     }
   }
 
-  function syncOverflowPreviewGeometry() {
-    if (!overflowPreviewBounds) return;
-    const workspace = canvas.parentElement;
-    const workspaceRect = workspace.getBoundingClientRect();
-    const canvasRect = canvas.getBoundingClientRect();
-    const scaleX = canvasRect.width / A4_WIDTH;
-    const scaleY = canvasRect.height / A4_HEIGHT;
-    overflowCanvas.style.left = (canvasRect.left - workspaceRect.left - workspace.clientLeft + workspace.scrollLeft + overflowPreviewBounds.x * scaleX) + "px";
-    overflowCanvas.style.top = (canvasRect.top - workspaceRect.top - workspace.clientTop + workspace.scrollTop + overflowPreviewBounds.y * scaleY) + "px";
-    overflowCanvas.style.width = overflowPreviewBounds.width * scaleX + "px";
-    overflowCanvas.style.height = overflowPreviewBounds.height * scaleY + "px";
-  }
-
-  function drawOverflowPreview() {
-    if (renderingOverflowPreview) return;
-    let minX = 0, minY = 0, maxX = A4_WIDTH, maxY = A4_HEIGHT;
-    items.forEach(function (item) {
-      if (item.visible === false) return;
-      const bounds = getItemBounds(item);
-      if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) return;
-      minX = Math.min(minX, bounds.x);
-      minY = Math.min(minY, bounds.y);
-      maxX = Math.max(maxX, bounds.x + bounds.width);
-      maxY = Math.max(maxY, bounds.y + bounds.height);
-    });
-    const margin = 72;
-    minX = Math.floor(Math.min(0, minX - margin));
-    minY = Math.floor(Math.min(0, minY - margin));
-    maxX = Math.ceil(Math.max(A4_WIDTH, maxX + margin));
-    maxY = Math.ceil(Math.max(A4_HEIGHT, maxY + margin));
-    const width = maxX - minX;
-    const height = maxY - minY;
-    const pixelScale = Math.min(1, 2400 / Math.max(width, height));
-    const pixelWidth = Math.max(1, Math.ceil(width * pixelScale));
-    const pixelHeight = Math.max(1, Math.ceil(height * pixelScale));
-    if (overflowCanvas.width !== pixelWidth) overflowCanvas.width = pixelWidth;
-    if (overflowCanvas.height !== pixelHeight) overflowCanvas.height = pixelHeight;
-    overflowPreviewBounds = { x: minX, y: minY, width: width, height: height, pixelScale: pixelScale };
-
-    renderingOverflowPreview = true;
-    ctx = overflowContext;
-    try {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, pixelWidth, pixelHeight);
-      ctx.setTransform(pixelScale, 0, 0, pixelScale, -minX * pixelScale, -minY * pixelScale);
-      drawCanvas(false, true);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(-minX * pixelScale, -minY * pixelScale, A4_WIDTH * pixelScale, A4_HEIGHT * pixelScale);
-    } finally {
-      ctx = pageContext;
-      renderingOverflowPreview = false;
-    }
-    syncOverflowPreviewGeometry();
-  }
-
-  function drawCanvas(showSelection, skipOverflowPreview) {
+  function drawCanvas(showSelection) {
     ctx.clearRect(0, 0, A4_WIDTH, A4_HEIGHT);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
@@ -3699,7 +4420,6 @@
     });
     syncSelectionToolbarPosition();
     syncInlineTextEditor();
-    if (!skipOverflowPreview && !renderingOverflowPreview) drawOverflowPreview();
   }
 
   function pulseCanvas() {
@@ -3908,18 +4628,20 @@
       return;
     }
     isAddingPage = true;
-    const labelId = mode === "background" ? "backgroundUploadLabel"
-      : mode === "full" ? "fullPhotoUploadLabel" : "imageUploadLabel";
-    const uploadLabel = document.getElementById(labelId);
-    uploadLabel.classList.add("is-loading");
-    uploadLabel.setAttribute("aria-busy", "true");
+    const uploadLabel = mode === "background" ? document.getElementById("backgroundUploadLabel") : null;
+    if (uploadLabel) {
+      uploadLabel.classList.add("is-loading");
+      uploadLabel.setAttribute("aria-busy", "true");
+    }
     updateBatchControls();
     const sourceUrl = URL.createObjectURL(file);
     const sourceImage = new Image();
     const finish = function () {
       isAddingPage = false;
-      uploadLabel.classList.remove("is-loading");
-      uploadLabel.removeAttribute("aria-busy");
+      if (uploadLabel) {
+        uploadLabel.classList.remove("is-loading");
+        uploadLabel.removeAttribute("aria-busy");
+      }
       updateBatchControls();
     };
     sourceImage.onload = function () {
@@ -4081,12 +4803,38 @@
     const hasVerticalHandle = state.handle.indexOf("n") >= 0 || state.handle.indexOf("s") >= 0;
     const deltaWidth = (x - state.startX) * horizontalSign;
     const deltaHeight = (y - state.startY) * verticalSign;
+    const shouldSnap = document.getElementById("snapToGrid").checked;
+
+    function clampDimension(value, minimum, maximum) {
+      return Math.max(minimum, Math.min(maximum, value));
+    }
+
+    function snapDimension(anchor, sign, size, axisLength) {
+      const edge = sign < 0 ? anchor - size : anchor + size;
+      const snappedEdge = snapPosition(edge / axisLength) * axisLength;
+      return sign < 0 ? anchor - snappedEdge : snappedEdge - anchor;
+    }
 
     if (item.type === "text") {
+      let nextWidth = state.width;
+      let nextSize = state.size;
       if (hasHorizontalHandle) {
-        item.width = Math.max(80, Math.min(A4_WIDTH * 3, state.width + deltaWidth)) / A4_WIDTH;
+        const anchorX = state.x + (horizontalSign < 0 ? state.width : 0);
+        nextWidth = clampDimension(state.width + deltaWidth, 80, A4_WIDTH * 3);
+        if (shouldSnap) nextWidth = clampDimension(snapDimension(anchorX, horizontalSign, nextWidth, A4_WIDTH), 80, A4_WIDTH * 3);
+        item.width = nextWidth / A4_WIDTH;
       }
-      if (hasVerticalHandle) item.size = Math.max(20, Math.min(480, state.size + deltaHeight));
+      if (hasVerticalHandle) {
+        nextSize = clampDimension(state.size + deltaHeight, 20, 480);
+        if (shouldSnap) {
+          const lineCount = Math.max(1, getTextLines(item).length);
+          const nextHeight = lineCount * nextSize * 1.28;
+          const anchorY = state.y + (verticalSign < 0 ? state.height : 0);
+          const snappedHeight = snapDimension(anchorY, verticalSign, nextHeight, A4_HEIGHT);
+          nextSize = clampDimension(snappedHeight / (lineCount * 1.28), 20, 480);
+        }
+        item.size = nextSize;
+      }
       const bounds = getItemBounds(item);
       item.x = (state.x + (hasHorizontalHandle && horizontalSign < 0 ? state.width - bounds.width : 0)) / A4_WIDTH;
       item.y = (state.y + (hasVerticalHandle && verticalSign < 0 ? state.height - bounds.height : 0)) / A4_HEIGHT;
@@ -4098,8 +4846,18 @@
       const widthDelta = Math.abs(deltaWidth) >= Math.abs(deltaHeight / Math.max(.01, aspect))
         ? deltaWidth
         : deltaHeight / Math.max(.01, aspect);
-      const nextWidth = Math.max(48, Math.min(A4_WIDTH, state.width + widthDelta));
-      item.size = Math.max(38, Math.min(280, nextWidth));
+      let nextSize = clampDimension(state.width + widthDelta, 38, 280);
+      if (shouldSnap) {
+        const useHorizontalEdge = hasHorizontalHandle &&
+          (!hasVerticalHandle || Math.abs(deltaWidth) >= Math.abs(deltaHeight / Math.max(.01, aspect)));
+        const anchor = useHorizontalEdge
+          ? state.x + (horizontalSign < 0 ? state.width : 0)
+          : state.y + (verticalSign < 0 ? state.height : 0);
+        nextSize = snapDimension(anchor, useHorizontalEdge ? horizontalSign : verticalSign, nextSize,
+          useHorizontalEdge ? A4_WIDTH : A4_HEIGHT);
+        nextSize = clampDimension(nextSize, 38, 280);
+      }
+      item.size = nextSize;
       item.x = (state.x + (horizontalSign < 0 ? state.width - item.size : 0)) / A4_WIDTH;
       item.y = (state.y + (verticalSign < 0 ? state.height - item.size : 0)) / A4_HEIGHT;
       return;
@@ -4108,15 +4866,36 @@
     let nextWidth = state.width;
     let nextHeight = state.height;
     if (hasHorizontalHandle && hasVerticalHandle) {
-      const widthDelta = Math.abs(deltaWidth) >= Math.abs(deltaHeight / Math.max(.01, aspect))
+      const useHorizontalEdge = Math.abs(deltaWidth) >= Math.abs(deltaHeight / Math.max(.01, aspect));
+      const widthDelta = useHorizontalEdge
         ? deltaWidth
         : deltaHeight / Math.max(.01, aspect);
-      nextWidth = Math.max(48, Math.min(A4_WIDTH * 3, A4_HEIGHT * 3 / Math.max(.01, aspect), state.width + widthDelta));
+      const maxWidth = Math.min(A4_WIDTH * 3, A4_HEIGHT * 3 / Math.max(.01, aspect));
+      nextWidth = clampDimension(state.width + widthDelta, 48, maxWidth);
       nextHeight = nextWidth * aspect;
+      if (shouldSnap) {
+        if (useHorizontalEdge) {
+          const anchorX = state.x + (horizontalSign < 0 ? state.width : 0);
+          nextWidth = clampDimension(snapDimension(anchorX, horizontalSign, nextWidth, A4_WIDTH), 48, maxWidth);
+          nextHeight = nextWidth * aspect;
+        } else {
+          const anchorY = state.y + (verticalSign < 0 ? state.height : 0);
+          nextHeight = clampDimension(snapDimension(anchorY, verticalSign, nextHeight, A4_HEIGHT), 48, A4_HEIGHT * 3);
+          nextWidth = nextHeight / Math.max(.01, aspect);
+        }
+      }
     } else if (hasHorizontalHandle) {
-      nextWidth = Math.max(48, Math.min(A4_WIDTH * 3, state.width + deltaWidth));
+      nextWidth = clampDimension(state.width + deltaWidth, 48, A4_WIDTH * 3);
+      if (shouldSnap) {
+        const anchorX = state.x + (horizontalSign < 0 ? state.width : 0);
+        nextWidth = clampDimension(snapDimension(anchorX, horizontalSign, nextWidth, A4_WIDTH), 48, A4_WIDTH * 3);
+      }
     } else if (hasVerticalHandle) {
-      nextHeight = Math.max(48, Math.min(A4_HEIGHT * 3, state.height + deltaHeight));
+      nextHeight = clampDimension(state.height + deltaHeight, 48, A4_HEIGHT * 3);
+      if (shouldSnap) {
+        const anchorY = state.y + (verticalSign < 0 ? state.height : 0);
+        nextHeight = clampDimension(snapDimension(anchorY, verticalSign, nextHeight, A4_HEIGHT), 48, A4_HEIGHT * 3);
+      }
     }
     item.width = nextWidth / A4_WIDTH;
     item.height = nextHeight / A4_HEIGHT;
@@ -4126,7 +4905,7 @@
   }
 
   async function canvasToBlob() {
-    drawCanvas(false, true);
+    drawCanvas(false);
     try {
       let blob = await new Promise(function (resolve, reject) {
         canvas.toBlob(function (result) {
@@ -4150,6 +4929,432 @@
     } catch (error) {
       drawCanvas(true);
       throw error;
+    }
+  }
+
+  async function readQuickPhotoExifDate(file) {
+    const buffer = await file.slice(0, 262144).arrayBuffer();
+    const view = new DataView(buffer);
+    if (view.byteLength < 12 || view.getUint16(0) !== 0xffd8) return null;
+    let offset = 2;
+    while (offset + 4 <= view.byteLength) {
+      if (view.getUint8(offset) !== 0xff) break;
+      const marker = view.getUint8(offset + 1);
+      offset += 2;
+      if (marker === 0xda || marker === 0xd9) break;
+      const segmentLength = view.getUint16(offset);
+      const segmentStart = offset + 2;
+      const segmentEnd = offset + segmentLength;
+      if (segmentLength < 2 || segmentEnd > view.byteLength) break;
+      if (marker === 0xe1 && segmentLength >= 14 &&
+          view.getUint8(segmentStart) === 0x45 && view.getUint8(segmentStart + 1) === 0x78 &&
+          view.getUint8(segmentStart + 2) === 0x69 && view.getUint8(segmentStart + 3) === 0x66 &&
+          view.getUint8(segmentStart + 4) === 0 && view.getUint8(segmentStart + 5) === 0) {
+        const tiffStart = segmentStart + 6;
+        const littleEndian = view.getUint8(tiffStart) === 0x49 && view.getUint8(tiffStart + 1) === 0x49;
+        if (!littleEndian && !(view.getUint8(tiffStart) === 0x4d && view.getUint8(tiffStart + 1) === 0x4d)) return null;
+        const readShort = function (position) {
+          return position + 2 <= segmentEnd ? view.getUint16(position, littleEndian) : 0;
+        };
+        const readLong = function (position) {
+          return position + 4 <= segmentEnd ? view.getUint32(position, littleEndian) : 0;
+        };
+        const findTag = function (directoryOffset, wantedTag) {
+          const directory = tiffStart + directoryOffset;
+          if (directory < tiffStart || directory + 2 > segmentEnd) return null;
+          const count = readShort(directory);
+          for (let index = 0; index < count; index += 1) {
+            const entry = directory + 2 + index * 12;
+            if (entry + 12 > segmentEnd) break;
+            if (readShort(entry) === wantedTag) return entry;
+          }
+          return null;
+        };
+        const ifd0 = readLong(tiffStart + 4);
+        const exifPointer = findTag(ifd0, 0x8769);
+        const exifIfd = exifPointer ? readLong(exifPointer + 8) : 0;
+        const dateEntry = exifIfd
+          ? findTag(exifIfd, 0x9003) || findTag(exifIfd, 0x9004)
+          : null;
+        if (dateEntry && readShort(dateEntry + 2) === 2) {
+          const length = Math.min(readLong(dateEntry + 4), 64);
+          const valueOffset = length <= 4 ? dateEntry + 8 : tiffStart + readLong(dateEntry + 8);
+          if (length >= 19 && valueOffset >= tiffStart && valueOffset + length <= segmentEnd) {
+            let value = "";
+            for (let index = 0; index < length; index += 1) {
+              const character = view.getUint8(valueOffset + index);
+              if (!character) break;
+              value += String.fromCharCode(character);
+            }
+            const parts = value.match(/^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/);
+            if (parts) {
+              const date = new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]),
+                Number(parts[4]), Number(parts[5]), Number(parts[6]));
+              if (Number.isFinite(date.getTime())) return date;
+            }
+          }
+        }
+        return null;
+      }
+      offset = segmentEnd;
+    }
+    return null;
+  }
+
+  function loadQuickPhotoImage(file) {
+    const url = URL.createObjectURL(file);
+    return new Promise(function (resolve, reject) {
+      const image = new Image();
+      image.onload = function () { resolve({ image: image, url: url }); };
+      image.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error(file.name + " couldn't be opened as an image."));
+      };
+      image.src = url;
+    });
+  }
+
+  async function inspectQuickPhoto(file, index, total, activityId) {
+    updateNetworkActivity(activityId, "Reading photo " + (index + 1) + " of " + total + ": " + file.name);
+    const exifDate = await readQuickPhotoExifDate(file);
+    const loaded = await loadQuickPhotoImage(file);
+    const width = loaded.image.naturalWidth;
+    const height = loaded.image.naturalHeight;
+    URL.revokeObjectURL(loaded.url);
+    if (!width || !height) throw new Error(file.name + " has no readable image dimensions.");
+    const modifiedDate = Number(file.lastModified) > 0 ? new Date(file.lastModified) : null;
+    return {
+      file: file,
+      width: width,
+      height: height,
+      date: exifDate || modifiedDate,
+      sortTime: exifDate ? exifDate.getTime() : modifiedDate ? modifiedDate.getTime() : null,
+      originalIndex: index
+    };
+  }
+
+  function planQuickPhotoPages(photos) {
+    const pages = [];
+    let pendingLandscape = null;
+    photos.forEach(function (photo) {
+      if (photo.width > photo.height) {
+        if (pendingLandscape) {
+          pages.push({ kind: "landscape-pair", photos: [pendingLandscape, photo], date: pendingLandscape.date });
+          pendingLandscape = null;
+        } else {
+          pendingLandscape = photo;
+        }
+        return;
+      }
+      if (pendingLandscape) {
+        pages.push({ kind: "landscape-single", photos: [pendingLandscape], date: pendingLandscape.date });
+        pendingLandscape = null;
+      }
+      pages.push({ kind: "portrait", photos: [photo], date: photo.date });
+    });
+    if (pendingLandscape) pages.push({ kind: "landscape-single", photos: [pendingLandscape], date: pendingLandscape.date });
+    return pages;
+  }
+
+  function insertQuickBookTemplates(photoPages, capacity) {
+    const count = Math.min(3, Math.floor(photoPages.length / 3), capacity - photoPages.length);
+    const templatesAfter = new Set();
+    for (let index = 1; index <= count; index += 1) {
+      templatesAfter.add(Math.floor(photoPages.length * index / (count + 1)));
+    }
+    const result = [];
+    photoPages.forEach(function (page, index) {
+      result.push(page);
+      if (templatesAfter.has(index + 1)) {
+        result.push({ kind: "template", date: page.date, variant: result.filter(function (entry) { return entry.kind === "template"; }).length });
+      }
+    });
+    return result;
+  }
+
+  function drawQuickPhotoCover(context, image, x, y, width, height) {
+    const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+    const sourceWidth = width / scale;
+    const sourceHeight = height / scale;
+    const sourceX = (image.naturalWidth - sourceWidth) / 2;
+    const sourceY = (image.naturalHeight - sourceHeight) / 2;
+    context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, x, y, width, height);
+  }
+
+  function exportQuickPage(canvasElement) {
+    function toBlob(quality) {
+      return new Promise(function (resolve, reject) {
+        canvasElement.toBlob(function (blob) {
+          if (blob) resolve(blob);
+          else reject(new Error("A generated photo page couldn't be compressed."));
+        }, "image/jpeg", quality);
+      });
+    }
+    return toBlob(.86).then(function (blob) {
+      if (blob.size <= MAX_PAGE_BYTES) return blob;
+      return toBlob(.72);
+    }).then(function (blob) {
+      if (blob.size > 10 * 1024 * 1024) throw new Error("One generated page is too large to upload. Choose smaller photos.");
+      return blob;
+    });
+  }
+
+  const QUICK_QUOTES_API_URL = "https://dummyjson.com/quotes?limit=0&select=quote";
+  const QUICK_QUOTE_THEME_KEYWORDS = {
+    travel: ["travel", "journey", "road", "world", "place", "explore", "trip", "home"],
+    adventure: ["adventure", "brave", "unknown", "climb", "risk", "path", "summit"],
+    city: ["city", "street", "town", "urban", "building", "crowd"],
+    culture: ["story", "stories", "tradition", "language", "art", "culture", "history"],
+    ocean: ["ocean", "sea", "tide", "water", "wave", "coast", "beach"],
+    food: ["meal", "table", "recipe", "kitchen", "food", "taste", "cook"],
+    family: ["family", "home", "love", "together", "child", "mother", "father"],
+    nature: ["nature", "earth", "green", "forest", "tree", "garden", "river", "mountain"],
+    everyday: ["day", "daily", "moment", "ordinary", "simple", "morning", "small"],
+    celebration: ["joy", "celebrate", "party", "dance", "happy", "success"],
+    wellness: ["rest", "calm", "peace", "health", "mind", "body", "gentle", "breathe"],
+    general: ["life", "page", "beginning", "choice", "wonder", "curiosity", "time"]
+  };
+  const QUICK_QUOTE_FALLBACKS = {
+    travel: ["Every road opens a little more of the world.", "Go far enough to find a new way home.", "Some journeys are measured in moments."],
+    adventure: ["Curiosity is the first step into the unknown.", "Be brave enough to take the winding path.", "Every summit begins with a single step."],
+    city: ["Every street keeps a story of its own.", "Find wonder in the places people pass by.", "A city is a thousand lives crossing paths."],
+    culture: ["Stories are bridges between different worlds.", "Tradition gives yesterday a place in today.", "Every language carries a way of seeing."],
+    ocean: ["The tide leaves room for a new beginning.", "Listen closely; the sea is always changing.", "Even the deepest water catches the light."],
+    food: ["A shared meal can make a place feel like home.", "Good things grow around a table.", "Every recipe holds a little memory."],
+    family: ["Home is made from the moments we share.", "Love grows in the everyday things we do.", "Together is a place worth returning to."],
+    nature: ["Quiet places have their own kind of wisdom.", "Every green thing begins with a little light.", "The earth keeps renewing its invitations."],
+    everyday: ["Small moments can hold a whole day.", "Notice what is already making life bright.", "Ordinary days are full of beginnings."],
+    celebration: ["Joy grows when we make room for it.", "Some moments deserve to be lived twice.", "Let good news find its way into the day."],
+    wellness: ["Rest is part of the journey, not a detour.", "Make space for calm to find you.", "A gentle pace still moves you forward."],
+    general: ["Keep room in your day for wonder.", "Every new page begins with a choice.", "Let curiosity lead you somewhere good."]
+  };
+  let quickQuoteApiCache = null;
+  let recentQuickBookQuotes = [];
+
+  async function loadQuickQuoteLibrary() {
+    if (quickQuoteApiCache) return quickQuoteApiCache;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(function () { controller.abort(); }, 5000);
+    try {
+      const response = await fetch(QUICK_QUOTES_API_URL, { signal: controller.signal });
+      if (!response.ok) throw new Error("The free quotes API returned HTTP " + response.status + ".");
+      const result = await response.json();
+      if (!result || !Array.isArray(result.quotes)) throw new Error("The free quotes API returned an invalid response.");
+      const quotes = result.quotes.map(function (item) {
+        return item && typeof item.quote === "string" ? item.quote.trim() : "";
+      }).filter(function (quote) { return quote.length >= 20 && quote.length <= 180; });
+      if (!quotes.length) throw new Error("The free quotes API returned no usable quotes.");
+      quickQuoteApiCache = quotes;
+      return quickQuoteApiCache;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+
+  async function getQuickBookQuotes(category, count) {
+    const theme = String(category || "general").toLowerCase();
+    const keywords = QUICK_QUOTE_THEME_KEYWORDS[theme] || QUICK_QUOTE_THEME_KEYWORDS.general;
+    let apiQuotes = [];
+    try {
+      apiQuotes = await loadQuickQuoteLibrary();
+    } catch (error) {
+      console.warn("The free quotes API is unavailable; using original themed quotes instead.", error);
+    }
+    const themedApiQuotes = apiQuotes.filter(function (quote) {
+      const words = quote.toLowerCase().match(/[a-z]+/g) || [];
+      return keywords.some(function (keyword) { return words.indexOf(keyword) >= 0; });
+    });
+    const fallbackQuotes = QUICK_QUOTE_FALLBACKS[theme] || QUICK_QUOTE_FALLBACKS.general;
+    const choices = themedApiQuotes.concat(fallbackQuotes).filter(function (quote, index, list) {
+      return list.indexOf(quote) === index;
+    });
+    let available = choices.filter(function (quote) { return recentQuickBookQuotes.indexOf(quote) < 0; });
+    if (available.length < count) available = choices;
+    for (let index = available.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      const quote = available[index];
+      available[index] = available[swapIndex];
+      available[swapIndex] = quote;
+    }
+    const selected = available.slice(0, count);
+    if (selected.length !== count) throw new Error("There aren't enough themed quotes to design these pages.");
+    recentQuickBookQuotes = recentQuickBookQuotes.concat(selected).slice(-12);
+    return selected;
+  }
+
+  async function renderQuickBookPage(plan, title, pageIndex, quoteText) {
+    const pageCanvas = document.createElement("canvas");
+    pageCanvas.width = A4_WIDTH;
+    pageCanvas.height = A4_HEIGHT;
+    const context = pageCanvas.getContext("2d");
+    if (!context) throw new Error("A generated book page couldn't be prepared.");
+    const palette = getBookThemePalette(document.getElementById("bookCategory").value);
+    if (plan.kind === "portrait") {
+      const loaded = await loadQuickPhotoImage(plan.photos[0].file);
+      try {
+        drawQuickPhotoCover(context, loaded.image, 0, 0, A4_WIDTH, A4_HEIGHT);
+      } finally {
+        URL.revokeObjectURL(loaded.url);
+      }
+    } else if (plan.kind === "landscape-pair") {
+      const first = await loadQuickPhotoImage(plan.photos[0].file);
+      try {
+        drawQuickPhotoCover(context, first.image, 0, 0, A4_WIDTH, A4_HEIGHT / 2 - 7);
+      } finally {
+        URL.revokeObjectURL(first.url);
+      }
+      context.fillStyle = "#fffdf8";
+      context.fillRect(0, A4_HEIGHT / 2 - 7, A4_WIDTH, 14);
+      const second = await loadQuickPhotoImage(plan.photos[1].file);
+      try {
+        drawQuickPhotoCover(context, second.image, 0, A4_HEIGHT / 2 + 7, A4_WIDTH, A4_HEIGHT / 2 - 7);
+      } finally {
+        URL.revokeObjectURL(second.url);
+      }
+    } else if (plan.kind === "landscape-single") {
+      context.fillStyle = "#f4f1e8";
+      context.fillRect(0, 0, A4_WIDTH, A4_HEIGHT);
+      context.fillStyle = palette.dark;
+      context.fillRect(0, 0, A4_WIDTH, 24);
+      context.textAlign = "center";
+      context.fillStyle = palette.dark;
+      context.font = '700 32px "DM Sans", sans-serif';
+      context.fillText("A MOMENT TO REMEMBER", A4_WIDTH / 2, 270);
+      context.fillStyle = "#667267";
+      context.font = '500 22px "DM Sans", sans-serif';
+      context.fillText(plan.date ? plan.date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }) : "PHOTO JOURNAL", A4_WIDTH / 2, 320);
+      context.shadowColor = "rgba(25,36,28,.2)";
+      context.shadowBlur = 28;
+      context.shadowOffsetY = 12;
+      const loaded = await loadQuickPhotoImage(plan.photos[0].file);
+      try {
+        drawQuickPhotoCover(context, loaded.image, 90, 500, A4_WIDTH - 180, 640);
+      } finally {
+        URL.revokeObjectURL(loaded.url);
+      }
+      context.shadowColor = "transparent";
+      context.fillStyle = palette.dark;
+      context.fillRect(90, 1190, A4_WIDTH - 180, 5);
+      context.fillStyle = "#3e4b40";
+      context.font = 'italic 500 34px "Playfair Display", Georgia, serif';
+      context.fillText(title, A4_WIDTH / 2, 1310, A4_WIDTH - 180);
+    } else if (plan.kind === "template") {
+      if (!quoteText) throw new Error("A themed quote couldn't be selected for this page.");
+      context.fillStyle = "#f5f4ec";
+      context.fillRect(0, 0, A4_WIDTH, A4_HEIGHT);
+      context.textAlign = "center";
+      context.fillStyle = palette.dark;
+      let fontSize = 78;
+      let quoteLines = null;
+      while (fontSize >= 42 && !quoteLines) {
+        context.font = '400 ' + fontSize + 'px "Playfair Display", Georgia, serif';
+        quoteLines = wrapCoverText(context, quoteText, A4_WIDTH - 220, 7);
+        if (!quoteLines) fontSize -= 4;
+      }
+      if (!quoteLines) throw new Error("The selected quote is too long to fit on the page.");
+      const lineHeight = fontSize * 1.35;
+      const firstBaseline = (A4_HEIGHT - (quoteLines.length - 1) * lineHeight) / 2 + fontSize * .35;
+      quoteLines.forEach(function (line, index) {
+        context.fillText(line, A4_WIDTH / 2, firstBaseline + index * lineHeight, A4_WIDTH - 220);
+      });
+    } else {
+      throw new Error("This generated book page has an unsupported layout.");
+    }
+    return exportQuickPage(pageCanvas);
+  }
+
+  async function generateQuickPhotoBook(fileList) {
+    if (isQuickGenerating || publishState || isPublishing || editingBatchPageId) return;
+    const files = Array.from(fileList || []).filter(function (file) { return file.type.indexOf("image/") === 0; });
+    if (!files.length) return;
+    if (files.length > 44) {
+      showToast("Choose up to 44 photos so the book can include its designed pages.");
+      return;
+    }
+    if (batch.length && !await showConfirmation(
+      "Include your saved pages?",
+      "Your " + batch.length + " existing page" + (batch.length === 1 ? " will stay" : "s will stay") + " before the imported photos.",
+      "Add photos"
+    )) return;
+
+    isQuickGenerating = true;
+    updateBatchControls();
+    const activityId = beginNetworkActivity("Importing photos into book pages…");
+    try {
+      const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+      const photos = [];
+      for (let index = 0; index < files.length; index += 1) {
+        photos.push(await inspectQuickPhoto(files[index], index, files.length, activityId));
+      }
+      photos.sort(function (left, right) {
+        if (left.sortTime !== null && right.sortTime !== null && left.sortTime !== right.sortTime) return left.sortTime - right.sortTime;
+        if (left.sortTime !== null && right.sortTime === null) return -1;
+        if (left.sortTime === null && right.sortTime !== null) return 1;
+        return collator.compare(left.file.name, right.file.name) || left.originalIndex - right.originalIndex;
+      });
+      const photoPages = planQuickPhotoPages(photos);
+      const capacity = MAX_CONTENT_PAGES - batch.length;
+      if (!photoPages.length || photoPages.length > capacity) {
+        throw new Error("These photos and your saved pages exceed the book's " + MAX_CONTENT_PAGES + "-page content limit.");
+      }
+      const pagePlans = insertQuickBookTemplates(photoPages, capacity);
+      if (photoPages.length >= 3 && pagePlans.length === photoPages.length) {
+        throw new Error("Leave room for at least one designed page by choosing fewer photos or removing saved pages.");
+      }
+      const titleInput = document.getElementById("bookTitle");
+      if (!titleInput.value.trim()) {
+        titleInput.value = "Photo book - " + new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" }).format(new Date());
+        saveDraft();
+      }
+      const quotePageCount = pagePlans.filter(function (plan) { return plan.kind === "template"; }).length;
+      let templateQuotes = [];
+      if (quotePageCount) {
+        updateNetworkActivity(activityId, "Finding quotes for your book theme…");
+        templateQuotes = await getQuickBookQuotes(document.getElementById("bookCategory").value, quotePageCount);
+      }
+      let nextQuoteIndex = 0;
+      const generated = [];
+      for (let index = 0; index < pagePlans.length; index += 1) {
+        updateNetworkActivity(activityId, "Designing page " + (index + 1) + " of " + pagePlans.length + "…");
+        const plan = pagePlans[index];
+        const quoteText = plan.kind === "template" ? templateQuotes[nextQuoteIndex++] : "";
+        generated.push(await renderQuickBookPage(plan, titleInput.value.trim(), index, quoteText));
+      }
+      if (batch.length + generated.length > MAX_CONTENT_PAGES) {
+        throw new Error("The generated pages exceed the book's content limit. Choose fewer photos.");
+      }
+      const newEntries = generated.map(function (blob, index) {
+        return {
+          id: makeBatchPageId(),
+          name: "Page " + (batch.length + index + 1),
+          blob: blob,
+          previewUrl: URL.createObjectURL(blob),
+          snapshot: null
+        };
+      });
+      const nextBatch = batch.concat(newEntries);
+      isBatchMutating = true;
+      updateBatchControls();
+      try {
+        await persistBatchState(nextBatch, newEntries, []);
+      } catch (error) {
+        newEntries.forEach(function (entry) { URL.revokeObjectURL(entry.previewUrl); });
+        throw error;
+      } finally {
+        isBatchMutating = false;
+      }
+      batch.splice.apply(batch, [0, batch.length].concat(nextBatch));
+      batch.forEach(function (entry, index) { entry.name = "Page " + (index + 1); });
+      renderBatchStrip();
+      updateBatchControls();
+      showToast("Photo pages imported. Select a thumbnail to edit or rearrange them before publishing.");
+    } catch (error) {
+      console.error("Could not import the selected photos as book pages.", error);
+      showToast(error.message || "The photos couldn't be imported as book pages.");
+    } finally {
+      isQuickGenerating = false;
+      endNetworkActivity(activityId);
+      updateBatchControls();
     }
   }
 
@@ -4196,18 +5401,16 @@
         editingBatchPageId = "";
         preBatchEditSnapshot = null;
         preBatchEditPane = "";
-        const oldPreview = Array.from(document.querySelectorAll("#batchStrip .batch-thumb")).find(function (thumb) {
-          return thumb.dataset.batchId === entry.id;
-        });
-        if (oldPreview) oldPreview.remove();
-        renderBatchThumb(entry);
+        renderBatchStrip();
         if (previousSnapshot) applyEditorHistorySnapshot(previousSnapshot);
         if (previousPane) openEditorToolsPane(previousPane);
         updateBatchControls();
         showToast("Page changes saved.");
       } else {
         await appendBatch(blob, "Page " + (batch.length + 1), snapshot);
-        document.getElementById("afterAddDialog").showModal();
+        await clearCurrentPage(false, true);
+        resetEditorHistory();
+        showToast("Page added to the book. Start your next page on the canvas.");
       }
     } catch (error) {
       console.error("Could not add the A4 page to the batch.", error);
@@ -4221,8 +5424,8 @@
     }
   }
 
-  async function clearCurrentPage(requireConfirmation) {
-    if (publishState || isAddingPage) {
+  async function clearCurrentPage(requireConfirmation, duringAddPage) {
+    if (publishState || (isAddingPage && !duringAddPage)) {
       showToast("Finish the current page action before clearing it.");
       return false;
     }
@@ -4260,68 +5463,310 @@
     return index >= 0;
   }
 
+  function serializePublishState(state) {
+    return {
+      id: BOOK_UPLOAD_STATE_ID,
+      uploadId: state.uploadId,
+      ownerId: state.ownerId,
+      ownerUsername: state.ownerUsername,
+      title: state.title,
+      creator: state.creator,
+      subtitle: state.subtitle,
+      publishedAt: state.publishedAt,
+      category: state.category,
+      privacy: state.privacy,
+      stage: state.stage,
+      bookId: state.bookId,
+      shareUrlSuffix: state.shareUrlSuffix,
+      nextPage: state.nextPage,
+      archiveRecordId: state.archiveRecordId,
+      pages: state.pages.map(function (page) {
+        return { name: page.name, recordId: page.recordId };
+      })
+    };
+  }
+
+  function persistPublishState(state, records, removedIds) {
+    return storePhotoRecords((records || []).concat([serializePublishState(state)]), removedIds);
+  }
+
+  function pendingPublishCleanupIds(state) {
+    return [BOOK_UPLOAD_STATE_ID, state.archiveRecordId].concat(state.pages
+      .filter(function (page) {
+        return page.recordId.indexOf(BOOK_UPLOAD_COVER_PREFIX) === 0 ||
+          page.recordId.indexOf(BOOK_UPLOAD_SPACER_PREFIX) === 0;
+      })
+      .map(function (page) { return page.recordId; }));
+  }
+
+  async function restorePendingPublish() {
+    try {
+      const saved = await readPhotoRecord(BOOK_UPLOAD_STATE_ID);
+      if (!saved) return;
+      if (typeof saved.uploadId !== "string" || !/^[A-Za-z0-9_-]{12,100}$/.test(saved.uploadId) ||
+          !Array.isArray(saved.pages) || saved.pages.length < 3 || saved.pages.length > MAX_BOOK_PAGES ||
+          !["preparing", "archive", "pages", "complete"].includes(saved.stage)) {
+        throw new Error("The saved upload details are invalid.");
+      }
+      const pages = [];
+      const missingRecords = [];
+      const publishedAt = new Date(saved.publishedAt);
+      if (!Number.isFinite(publishedAt.getTime())) throw new Error("The saved cover date is invalid.");
+      for (const descriptor of saved.pages) {
+        if (!descriptor || typeof descriptor.recordId !== "string" || !descriptor.recordId) {
+          throw new Error("A saved upload file is missing its storage reference.");
+        }
+        let record = await readPhotoRecord(descriptor.recordId);
+        if (!record || !(record.blob instanceof Blob)) {
+          const isFrontCover = descriptor.recordId.indexOf(BOOK_UPLOAD_COVER_PREFIX) === 0 &&
+            descriptor.recordId.slice(-6) === ":front";
+          const isBackCover = descriptor.recordId.indexOf(BOOK_UPLOAD_COVER_PREFIX) === 0 &&
+            descriptor.recordId.slice(-5) === ":back";
+          const isBackCoverSpacer = descriptor.recordId.indexOf(BOOK_UPLOAD_SPACER_PREFIX) === 0;
+          if (!isFrontCover && !isBackCover && !isBackCoverSpacer) {
+            throw new Error((descriptor.name || "A book page") + " couldn't be restored from this device.");
+          }
+          if (isBackCoverSpacer) {
+            record = { blob: await createBackCoverSpacer() };
+          } else {
+            const makeCover = isFrontCover ? createBookFrontCover : createBookBackCover;
+            record = {
+              blob: await makeCover(
+                String(saved.title || ""),
+                String(saved.creator || ""),
+                publishedAt,
+                String(saved.subtitle || ""),
+                String(saved.category || "General")
+              )
+            };
+          }
+          missingRecords.push({ id: descriptor.recordId, blob: record.blob });
+        }
+        pages.push({ name: String(descriptor.name || "Book page"), recordId: descriptor.recordId, blob: record.blob });
+      }
+      const nextPage = Number(saved.nextPage);
+      if (!Number.isInteger(nextPage) || nextPage < 0 || nextPage > pages.length) {
+        throw new Error("The saved upload progress is invalid.");
+      }
+      const archiveRecord = saved.archiveRecordId ? await readPhotoRecord(saved.archiveRecordId) : null;
+      publishState = {
+        uploadId: saved.uploadId,
+        ownerId: String(saved.ownerId || ""),
+        ownerUsername: String(saved.ownerUsername || ""),
+        title: String(saved.title || ""),
+        creator: String(saved.creator || ""),
+        subtitle: String(saved.subtitle || ""),
+        publishedAt: publishedAt.toISOString(),
+        category: String(saved.category || "Travel"),
+        privacy: String(saved.privacy || "PUBLIC"),
+        stage: saved.stage,
+        bookId: String(saved.bookId || ""),
+        shareUrlSuffix: String(saved.shareUrlSuffix || ""),
+        nextPage: nextPage,
+        archiveRecordId: String(saved.archiveRecordId || ""),
+        archiveBlob: archiveRecord && archiveRecord.blob instanceof Blob ? archiveRecord.blob : null,
+        pages: pages
+      };
+      if (missingRecords.length) await persistPublishState(publishState, missingRecords);
+      publishProgressMessage = "Upload saved · checking whether it can continue…";
+      publishProgressIndeterminate = false;
+      updateBatchControls();
+    } catch (error) {
+      console.error("Could not restore the pending book upload.", error);
+      showToast(error.message || "The pending book upload couldn't be restored. Its saved files were kept.");
+    }
+  }
+
   async function restoreBatch() {
+    let manifestFound = false;
     try {
       const manifest = await readPhotoRecord(BOOK_BATCH_MANIFEST_ID);
-      if (!manifest) return;
-      if (!Array.isArray(manifest.pageIds)) throw new Error("The saved book page list is invalid.");
-      const missingPages = [];
-      for (const id of manifest.pageIds.slice(0, MAX_CONTENT_PAGES)) {
-        if (typeof id !== "string" || !id) {
-          missingPages.push(id);
-          continue;
+      if (manifest) {
+        manifestFound = true;
+        if (!Array.isArray(manifest.pageIds)) throw new Error("The saved book page list is invalid.");
+        const missingPages = [];
+        for (const id of manifest.pageIds.slice(0, MAX_CONTENT_PAGES)) {
+          if (typeof id !== "string" || !id) {
+            missingPages.push(id);
+            continue;
+          }
+          const record = await readPhotoRecord(BOOK_BATCH_RECORD_PREFIX + id);
+          if (!record || !(record.blob instanceof Blob)) {
+            missingPages.push(id);
+            continue;
+          }
+          const entry = {
+            id: id,
+            name: "Page " + (batch.length + 1),
+            blob: record.blob,
+            previewUrl: URL.createObjectURL(record.blob),
+            snapshot: record.snapshot && typeof record.snapshot === "object" ? record.snapshot : null
+          };
+          batch.push(entry);
         }
-        const record = await readPhotoRecord(BOOK_BATCH_RECORD_PREFIX + id);
-        if (!record || !(record.blob instanceof Blob)) {
-          missingPages.push(id);
-          continue;
+        if (missingPages.length || manifest.pageIds.length > MAX_CONTENT_PAGES) {
+          console.error("Some saved book pages could not be restored.", missingPages);
+          showToast("Some saved book pages couldn't be restored. The available pages are still here.");
         }
-        const entry = {
-          id: id,
-          name: typeof record.name === "string" ? record.name : "Page " + (batch.length + 1),
-          blob: record.blob,
-          previewUrl: URL.createObjectURL(record.blob),
-          snapshot: record.snapshot && typeof record.snapshot === "object" ? record.snapshot : null
-        };
-        batch.push(entry);
-        renderBatchThumb(entry);
-      }
-      updateBatchControls();
-      if (missingPages.length || manifest.pageIds.length > MAX_CONTENT_PAGES) {
-        console.error("Some saved book pages could not be restored.", missingPages);
-        showToast("Some saved book pages couldn't be restored. The available pages are still here.");
       }
     } catch (error) {
       console.error("Could not restore saved book pages.", error);
       showToast(error.message || "Saved book pages couldn't be restored.");
     }
+    try {
+      renderBatchStrip();
+      updateBatchControls();
+      await restorePendingPublish();
+    } catch (error) {
+      console.error("Could not restore the pending book upload.", error);
+      showToast(error.message || "The pending book upload couldn't be restored. Its saved files were kept.");
+    } finally {
+      batchRestoreComplete = true;
+      maybeResumePendingPublish();
+    }
+    return manifestFound;
+  }
+
+  function makeBatchPageId() {
+    let id;
+    do {
+      id = String(Date.now()) + "-" + Math.random().toString(36).slice(2, 9);
+    } while (batch.some(function (entry) { return entry.id === id; }));
+    return id;
   }
 
   async function appendBatch(blob, name, snapshot) {
+    return insertBatchPage("", blob, name, snapshot);
+  }
+
+  async function insertBatchPage(afterId, blob, name, snapshot) {
     if (batch.length >= MAX_CONTENT_PAGES) throw new Error("A book can have up to 50 pages, including its front and back covers.");
     const previewUrl = URL.createObjectURL(blob);
-    const entry = { id: String(Date.now()) + "-" + batch.length, name: name, blob: blob, previewUrl: previewUrl, snapshot: snapshot || null };
+    const entry = { id: makeBatchPageId(), name: name, blob: blob, previewUrl: previewUrl, snapshot: snapshot || null };
+    const nextBatch = batch.slice();
+    const referenceIndex = afterId ? nextBatch.findIndex(function (page) { return page.id === afterId; }) : -1;
+    const insertIndex = referenceIndex >= 0 ? referenceIndex + 1 : nextBatch.length;
+    entry.name = "Page " + (insertIndex + 1);
+    nextBatch.splice(insertIndex, 0, entry);
+    isBatchMutating = true;
+    updateBatchControls();
     try {
-      await persistBatchState(batch.concat(entry), [entry], []);
+      await persistBatchState(nextBatch, [entry], []);
     } catch (error) {
       URL.revokeObjectURL(previewUrl);
       throw error;
+    } finally {
+      isBatchMutating = false;
+      updateBatchControls();
     }
-    batch.push(entry);
-    const strip = document.getElementById("batchStrip");
-    const empty = strip.querySelector(".batch-empty");
-    if (empty) empty.remove();
-    renderBatchThumb(entry);
+    batch.splice.apply(batch, [0, batch.length].concat(nextBatch));
+    batch.forEach(function (page, index) { page.name = "Page " + (index + 1); });
+    renderBatchStrip();
     updateBatchControls();
+    return entry;
+  }
+
+  function updatePageSelectionControls() {
+    const availableIds = new Set(batch.map(function (entry) { return entry.id; }));
+    Array.from(selectedBatchPageIds).forEach(function (id) {
+      if (!availableIds.has(id)) selectedBatchPageIds.delete(id);
+    });
+    const selectedCount = selectedBatchPageIds.size;
+    const allSelected = batch.length > 0 && selectedCount === batch.length;
+    const locked = Boolean(publishState || isPublishing || isAddingPage || isBatchMutating || isQuickGenerating || editingBatchPageId);
+    const toggle = document.getElementById("togglePageSelection");
+    const selectAll = document.getElementById("selectAllPages");
+    const deleteSelected = document.getElementById("deleteSelectedPages");
+    toggle.setAttribute("aria-pressed", String(pageSelectionMode));
+    toggle.setAttribute("aria-label", pageSelectionMode ? "Exit page selection" : "Select pages");
+    toggle.title = pageSelectionMode ? "Exit page selection" : "Select pages";
+    toggle.innerHTML = pageSelectionMode
+      ? '<i class="ri-close-line" aria-hidden="true"></i><span>Done</span>'
+      : '<i class="ri-checkbox-multiple-line" aria-hidden="true"></i><span>Select pages</span>';
+    toggle.disabled = !batch.length || locked;
+    document.getElementById("pageSelectionToolbar").hidden = !pageSelectionMode;
+    document.getElementById("selectedPagesCount").textContent = selectedCount + " selected";
+    selectAll.innerHTML = allSelected
+      ? '<i class="ri-checkbox-multiple-line" aria-hidden="true"></i> Deselect all'
+      : '<i class="ri-checkbox-multiple-line" aria-hidden="true"></i> Select all';
+    selectAll.disabled = !batch.length || locked;
+    deleteSelected.disabled = selectedCount === 0 || locked;
+    document.getElementById("createLayout").classList.toggle("page-selection-mode", pageSelectionMode);
+    document.querySelectorAll("#batchStrip .batch-thumb").forEach(function (thumb) {
+      const id = thumb.dataset.batchId;
+      const selected = selectedBatchPageIds.has(id);
+      const index = batch.findIndex(function (entry) { return entry.id === id; });
+      const label = "Page " + (index + 1);
+      const card = thumb.closest(".batch-page-card");
+      if (card) card.classList.toggle("is-selected", pageSelectionMode && selected);
+      thumb.setAttribute("aria-label", pageSelectionMode
+        ? (selected ? "Deselect " : "Select ") + label
+        : "Open " + label + " in the editor");
+      thumb.title = pageSelectionMode
+        ? (selected ? "Deselect " : "Select ") + label
+        : "Open " + label + " in the editor";
+      thumb.setAttribute("aria-pressed", String(pageSelectionMode && selected));
+      const selectionIcon = thumb.querySelector(".batch-thumb-selection i");
+      if (selectionIcon) selectionIcon.className = selected ? "ri-checkbox-circle-fill" : "ri-checkbox-blank-circle-line";
+    });
+  }
+
+  function setPageSelectionMode(enabled) {
+    const locked = Boolean(publishState || isPublishing || isAddingPage || isBatchMutating || isQuickGenerating || editingBatchPageId);
+    if (enabled && (!batch.length || locked)) return;
+    pageSelectionMode = Boolean(enabled);
+    selectedBatchPageIds.clear();
+    renderBatchStrip();
+    updateBatchControls();
+  }
+
+  function toggleBatchPageSelection(id) {
+    if (!pageSelectionMode || !batch.some(function (entry) { return entry.id === id; })) return;
+    if (selectedBatchPageIds.has(id)) selectedBatchPageIds.delete(id);
+    else selectedBatchPageIds.add(id);
+    updatePageSelectionControls();
+  }
+
+  function toggleSelectAllBatchPages() {
+    if (!pageSelectionMode) return;
+    const allSelected = batch.length > 0 && batch.every(function (entry) {
+      return selectedBatchPageIds.has(entry.id);
+    });
+    selectedBatchPageIds.clear();
+    if (!allSelected) batch.forEach(function (entry) { selectedBatchPageIds.add(entry.id); });
+    updatePageSelectionControls();
+  }
+
+  async function deleteSelectedBatchPages() {
+    if (!pageSelectionMode) return;
+    const ids = batch.filter(function (entry) { return selectedBatchPageIds.has(entry.id); })
+      .map(function (entry) { return entry.id; });
+    if (!ids.length) return;
+    const message = ids.length === batch.length
+      ? "This will permanently delete all " + ids.length + " pages from this book. The front and back covers are not affected."
+      : "This will permanently delete " + ids.length + " selected " + (ids.length === 1 ? "page" : "pages") + " from this book.";
+    if (!await showConfirmation("Delete selected pages?", message, "Delete pages")) return;
+    await removeBatchPages(ids);
   }
 
   function updateBatchControls() {
     const count = batch.length;
+    const pageToggle = document.getElementById("togglePages");
+    const pageToggleCount = document.getElementById("pageToggleCount");
+    const pagesExpanded = !document.getElementById("createLayout").classList.contains("pages-collapsed");
+    pageToggleCount.textContent = String(count);
+    pageToggle.setAttribute("aria-expanded", String(pagesExpanded));
+    pageToggle.setAttribute("aria-label", (pagesExpanded ? "Hide " : "Show ") + count + (count === 1 ? " page thumbnail" : " page thumbnails"));
+    pageToggle.title = pagesExpanded ? "Hide page thumbnails" : "Show page thumbnails";
+    pageToggle.querySelector("i").className = "ri-arrow-" + (pagesExpanded ? "down" : "up") + "-s-line";
+    const backCoverSpacerPages = count % 2;
     document.getElementById("batchCount").textContent = count
-      ? "Front cover + " + count + (count === 1 ? " page" : " pages") + " + back cover · " + (count + 2) + " of " + MAX_BOOK_PAGES
+      ? "Front cover + " + count + (count === 1 ? " page" : " pages") +
+        (backCoverSpacerPages ? " + blank page" : "") +
+        " + back cover · " + (count + 2 + backCoverSpacerPages) + " of " + MAX_BOOK_PAGES
       : "No pages yet · the front and back covers are added automatically";
     const publishButton = document.getElementById("publishBook");
-    publishButton.disabled = count === 0 || isPublishing || isAddingPage || Boolean(editingBatchPageId);
+    publishButton.disabled = count === 0 || isPublishing || isAddingPage || isBatchMutating || Boolean(editingBatchPageId);
     publishButton.classList.toggle("is-loading", isPublishing);
     publishButton.setAttribute("aria-busy", String(isPublishing));
     publishButton.innerHTML = isPublishing
@@ -4329,24 +5774,32 @@
       : publishState
       ? '<i class="ri-upload-cloud-line"></i> Continue publishing'
       : '<i class="ri-book-upload-line"></i> Publish book';
-    const locked = Boolean(publishState || isPublishing || isAddingPage);
+    const locked = Boolean(publishState || isPublishing || isAddingPage || isBatchMutating || isQuickGenerating);
     const editingPage = Boolean(editingBatchPageId);
-    const addLabel = editingPage ? '<i class="ri-save-line"></i> Save page changes' : '<i class="ri-stack-line"></i> Add page to book';
+    document.getElementById("quickBookButton").disabled = locked || isQuickGenerating || editingPage;
+    document.getElementById("quickBookInput").disabled = locked || isQuickGenerating || editingPage;
+    document.getElementById("quickBookButton").setAttribute("aria-busy", String(isQuickGenerating));
+    const addLabel = editingPage ? '<i class="ri-save-line"></i> Save page changes' : '<i class="ri-file-add-line"></i> Add new page';
     document.getElementById("addToBatch").innerHTML = addLabel;
     document.getElementById("addToBatch").disabled = (!editingPage && count >= MAX_CONTENT_PAGES) || locked;
     document.getElementById("editorAddPage").innerHTML = editingPage
       ? '<i class="ri-save-line"></i><span>Save page changes</span>'
-      : '<i class="ri-add-line"></i><span>Add page to book</span>';
-    document.getElementById("editorAddPage").title = editingPage ? "Save changes to this book page" : "Add this page to your book";
+      : '<i class="ri-file-add-line"></i><span>Add new page</span>';
+    document.getElementById("editorAddPage").title = editingPage ? "Save changes to this book page" : "Add this page to the book and start a new one";
     document.getElementById("editorAddPage").disabled = locked || (!editingPage && count >= MAX_CONTENT_PAGES);
     document.getElementById("editorAddPage").setAttribute("aria-busy", String(isAddingPage));
     document.getElementById("cancelBatchPageEdit").hidden = !editingPage;
     document.getElementById("cancelBatchPageEdit").disabled = locked;
     document.getElementById("pdfInput").disabled = count >= MAX_CONTENT_PAGES || locked || editingPage;
-    document.querySelectorAll("#batchStrip .batch-thumb").forEach(function (thumb) { thumb.disabled = locked || editingPage; });
+    document.querySelectorAll("#batchStrip .batch-thumb").forEach(function (thumb) {
+      thumb.disabled = locked;
+    });
+    document.querySelectorAll("#batchStrip .batch-thumb-actions").forEach(function (button) {
+      button.disabled = locked;
+    });
     const selected = getSelectedItem();
     const selectedLocked = Boolean(selected && selected.locked);
-    ["addText", "imageInput", "fullPhotoInput", "backgroundInput", "galleryUploadInput", "replaceImageInput", "removeBackground", "pageText", "textColor", "textSize", "textFont", "imageSize", "imageFilter", "photoBrightness", "photoContrast", "photoSaturation", "photoBlur", "resetImageSize", "deleteSelected", "clearPage", "showGrid", "snapToGrid", "bookTitle", "bookCategory", "publishPrivacy"].forEach(function (id) {
+    ["addText", "backgroundInput", "galleryUploadInput", "replaceImageInput", "removeBackground", "pageText", "textColor", "textSize", "textFont", "imageSize", "imageFilter", "photoBrightness", "photoContrast", "photoSaturation", "photoBlur", "resetImageSize", "deleteSelected", "clearPage", "showGrid", "snapToGrid", "bookTitle", "bookCategory", "publishPrivacy"].forEach(function (id) {
       const control = document.getElementById(id);
       if (control) {
         const selectedControl = ["replaceImageInput", "pageText", "textColor", "textSize", "textFont", "imageSize", "imageFilter", "photoBrightness", "photoContrast", "photoSaturation", "photoBlur", "resetImageSize", "deleteSelected"].includes(id);
@@ -4359,44 +5812,104 @@
     });
     document.querySelectorAll(".template-choice").forEach(function (button) { button.disabled = locked; });
     document.querySelectorAll("#selectionToolbar button").forEach(function (button) { button.disabled = locked; });
+    updateBatchPageActions();
+    updatePageSelectionControls();
+    renderNetworkActivity();
   }
 
-  async function removeBatchPage(id) {
-    if (publishState) {
-      showToast("Finish publishing this book before changing its pages.");
-      return;
-    }
-    if (editingBatchPageId) {
-      showToast("Save or cancel the page edit before changing pages.");
-      return;
-    }
-    const index = batch.findIndex(function (entry) { return entry.id === id; });
-    if (index < 0) return;
-    const removedEntry = batch[index];
-    const nextBatch = batch.filter(function (entry) { return entry.id !== id; })
-      .map(function (entry, nextIndex) {
-        return Object.assign({}, entry, { name: "Page " + (nextIndex + 1) });
-      });
-    try {
-      await persistBatchState(nextBatch, nextBatch.slice(index), [id]);
-    } catch (error) {
-      console.error("Could not remove the saved book page.", error);
-      showToast(error.message || "This page couldn't be removed from the book.");
-      return;
-    }
-    URL.revokeObjectURL(removedEntry.previewUrl);
-    batch.splice.apply(batch, [0, batch.length].concat(nextBatch));
+  function updateBatchPageActions() {
+    const index = batch.findIndex(function (entry) { return entry.id === selectedBatchPageId; });
+    const hasPage = index >= 0;
+    const locked = Boolean(publishState || isPublishing || isAddingPage || isBatchMutating || editingBatchPageId);
+    document.getElementById("copyBatchPage").disabled = !hasPage || locked;
+    document.getElementById("pasteBatchPage").disabled = !hasPage || !copiedBatchPage || batch.length >= MAX_CONTENT_PAGES || locked;
+    document.getElementById("duplicateBatchPage").disabled = !hasPage || batch.length >= MAX_CONTENT_PAGES || locked;
+    document.getElementById("moveBatchPageEarlier").disabled = !hasPage || index === 0 || locked;
+    document.getElementById("moveBatchPageLater").disabled = !hasPage || index === batch.length - 1 || locked;
+    document.getElementById("deleteBatchPage").disabled = !hasPage || locked;
+    document.getElementById("batchPageActionsTitle").textContent = hasPage ? "Page " + (index + 1) : "Page options";
+  }
+
+  function renderBatchStrip() {
     const strip = document.getElementById("batchStrip");
     strip.replaceChildren();
     if (!batch.length) {
       const empty = document.createElement("p");
       empty.className = "batch-empty";
-      empty.textContent = "Pages you add will appear here.";
+      empty.textContent = "Your new pages will appear here.";
       strip.appendChild(empty);
-    } else {
-      batch.forEach(renderBatchThumb);
+      return;
     }
+    batch.forEach(function (entry, index) {
+      entry.name = "Page " + (index + 1);
+      renderBatchThumb(entry, index);
+    });
+  }
+
+  async function moveBatchPage(id, targetIndex) {
+    if (publishState || isPublishing || isAddingPage || isBatchMutating || editingBatchPageId) return;
+    const fromIndex = batch.findIndex(function (entry) { return entry.id === id; });
+    if (fromIndex < 0) return;
+    const boundedIndex = Math.max(0, Math.min(batch.length - 1, targetIndex));
+    if (fromIndex === boundedIndex) return;
+    const nextBatch = batch.slice();
+    const movedPage = nextBatch.splice(fromIndex, 1)[0];
+    nextBatch.splice(boundedIndex, 0, movedPage);
+    isBatchMutating = true;
     updateBatchControls();
+    try {
+      await persistBatchState(nextBatch, [], []);
+      batch.splice.apply(batch, [0, batch.length].concat(nextBatch));
+      renderBatchStrip();
+    } catch (error) {
+      console.error("Could not reorder the saved book pages.", error);
+      showToast(error.message || "The pages couldn't be rearranged.");
+    } finally {
+      isBatchMutating = false;
+      updateBatchControls();
+    }
+  }
+
+  async function removeBatchPages(ids) {
+    if (publishState || isPublishing || isAddingPage || isBatchMutating) {
+      showToast("Finish publishing this book before changing its pages.");
+      return false;
+    }
+    if (editingBatchPageId) {
+      showToast("Save or cancel the page edit before changing pages.");
+      return false;
+    }
+    const idsToRemove = new Set(ids);
+    const removedEntries = batch.filter(function (entry) { return idsToRemove.has(entry.id); });
+    if (!removedEntries.length) return false;
+    const removedIds = removedEntries.map(function (entry) { return entry.id; });
+    const nextBatch = batch.filter(function (entry) { return !idsToRemove.has(entry.id); });
+    isBatchMutating = true;
+    updateBatchControls();
+    try {
+      await persistBatchState(nextBatch, [], removedIds);
+    } catch (error) {
+      console.error("Could not remove the saved book page.", error);
+      showToast(error.message || "The selected pages couldn't be removed from the book.");
+      return false;
+    } finally {
+      isBatchMutating = false;
+      updateBatchControls();
+    }
+    removedEntries.forEach(function (entry) {
+      URL.revokeObjectURL(entry.previewUrl);
+      selectedBatchPageIds.delete(entry.id);
+    });
+    batch.splice.apply(batch, [0, batch.length].concat(nextBatch));
+    if (idsToRemove.has(selectedBatchPageId)) selectedBatchPageId = "";
+    renderBatchStrip();
+    if (batch.length) updateBatchControls();
+    else setPageSelectionMode(false);
+    return true;
+  }
+
+  function removeBatchPage(id) {
+    return removeBatchPages([id]);
   }
 
   function waitForEditorImages() {
@@ -4432,21 +5945,50 @@
     }));
   }
 
-  async function openBatchPageForEditing(id) {
+  async function persistEditingBatchPage(id) {
     const entry = batch.find(function (page) { return page.id === id; });
-    if (!entry || publishState || isAddingPage || editingBatchPageId) return;
+    if (!entry) throw new Error("This book page is no longer available.");
+    await waitForEditorImages();
+    const snapshot = createEditorHistorySnapshot();
+    const blob = await canvasToBlob();
+    const previewUrl = URL.createObjectURL(blob);
+    const updatedEntry = Object.assign({}, entry, { blob: blob, previewUrl: previewUrl, snapshot: snapshot });
+    try {
+      await persistBatchState(batch, [updatedEntry], []);
+    } catch (error) {
+      URL.revokeObjectURL(previewUrl);
+      throw error;
+    }
+    URL.revokeObjectURL(entry.previewUrl);
+    Object.assign(entry, updatedEntry);
+    return entry;
+  }
+
+  async function openBatchPageForEditing(id) {
+    let entry = batch.find(function (page) { return page.id === id; });
+    if (!entry || publishState || isAddingPage || editingBatchPageId === id) return;
+    const previousEditingId = editingBatchPageId;
     finishInlineTextEdit();
     flushEditorHistory();
-    preBatchEditSnapshot = createEditorHistorySnapshot();
-    const activePane = document.querySelector("[data-editor-pane].is-active");
-    preBatchEditPane = activePane ? activePane.dataset.editorPane : "";
+    if (!previousEditingId) {
+      preBatchEditSnapshot = createEditorHistorySnapshot();
+      const activePane = document.querySelector("[data-editor-pane].is-active");
+      preBatchEditPane = activePane ? activePane.dataset.editorPane : "";
+    }
+    isAddingPage = true;
+    updateBatchControls();
     window.clearTimeout(draftSaveTimer);
     draftSaveRevision += 1;
-    editingBatchPageId = entry.id;
-    updateBatchControls();
-    switchView("create");
-    closeEditorToolsPanel();
     try {
+      if (previousEditingId) await persistEditingBatchPage(previousEditingId);
+      else if (!await saveDraftImmediately()) throw new Error("The current page couldn't be saved before switching.");
+      entry = batch.find(function (page) { return page.id === id; });
+      if (!entry) throw new Error("This book page is no longer available.");
+      editingBatchPageId = entry.id;
+      renderBatchStrip();
+      updateBatchControls();
+      switchView("create");
+      closeEditorToolsPanel();
       if (entry.snapshot) {
         applyEditorHistorySnapshot(entry.snapshot);
       } else {
@@ -4465,19 +6007,25 @@
       }
       await waitForEditorImages();
       drawCanvas(true);
-      document.getElementById("editorAddPage").focus();
-      showToast("Editing " + entry.name + ". Save your changes when you're done.");
+      resetEditorHistory();
     } catch (error) {
       console.error("Could not open this book page in the editor.", error);
-      const previousSnapshot = preBatchEditSnapshot;
-      const previousPane = preBatchEditPane;
-      editingBatchPageId = "";
-      preBatchEditSnapshot = null;
-      preBatchEditPane = "";
-      if (previousSnapshot) applyEditorHistorySnapshot(previousSnapshot);
-      if (previousPane) openEditorToolsPane(previousPane);
-      updateBatchControls();
+      if (previousEditingId) {
+        editingBatchPageId = previousEditingId;
+        const previousEntry = batch.find(function (page) { return page.id === previousEditingId; });
+        if (previousEntry && previousEntry.snapshot) applyEditorHistorySnapshot(previousEntry.snapshot);
+      } else {
+        editingBatchPageId = "";
+        if (preBatchEditSnapshot) applyEditorHistorySnapshot(preBatchEditSnapshot);
+        if (preBatchEditPane) openEditorToolsPane(preBatchEditPane);
+        preBatchEditSnapshot = null;
+        preBatchEditPane = "";
+      }
+      renderBatchStrip();
       showToast(error.message || "This page couldn't be opened in the editor.");
+    } finally {
+      isAddingPage = false;
+      updateBatchControls();
     }
   }
 
@@ -4494,39 +6042,70 @@
     showToast("Page editing cancelled.");
   }
 
-  function renderBatchThumb(entry) {
+  function renderBatchThumb(entry, pageIndex) {
     const strip = document.getElementById("batchStrip");
+    const index = Number.isInteger(pageIndex) ? pageIndex : batch.indexOf(entry);
+    const label = "Page " + (index + 1);
+    const card = document.createElement("div");
+    card.className = "batch-page-card" + (editingBatchPageId === entry.id ? " is-active" : "");
     const preview = document.createElement("button");
     preview.type = "button";
     preview.className = "batch-thumb";
     preview.dataset.batchId = entry.id;
-    preview.title = "Options for " + entry.name;
-    preview.setAttribute("aria-label", "Options for " + entry.name);
+    preview.title = "Open " + label + " in the editor";
+    preview.setAttribute("aria-label", "Open " + label + " in the editor");
+    if (editingBatchPageId === entry.id) preview.setAttribute("aria-current", "page");
     const image = document.createElement("img");
     image.src = entry.previewUrl;
-    image.alt = entry.name;
-    const actions = document.createElement("span");
-    actions.className = "batch-thumb-actions";
-    actions.setAttribute("aria-hidden", "true");
-    actions.innerHTML = '<i class="ri-more-2-fill"></i>';
-    preview.append(image, actions);
+    image.alt = label;
+    const selectionMark = document.createElement("span");
+    selectionMark.className = "batch-thumb-selection";
+    selectionMark.setAttribute("aria-hidden", "true");
+    selectionMark.innerHTML = '<i class="ri-checkbox-blank-circle-line"></i>';
+    const number = document.createElement("span");
+    number.className = "batch-thumb-number";
+    number.setAttribute("aria-hidden", "true");
+    number.textContent = label;
+    preview.append(image, selectionMark, number);
     preview.addEventListener("click", function () {
+      if (pageSelectionMode) {
+        toggleBatchPageSelection(entry.id);
+        return;
+      }
       selectedBatchPageId = entry.id;
-      document.getElementById("batchPageActionsTitle").textContent = entry.name;
+      openBatchPageForEditing(entry.id);
+    });
+    const activeBadge = document.createElement("span");
+    activeBadge.className = "batch-thumb-active";
+    activeBadge.textContent = "OPEN";
+    activeBadge.hidden = editingBatchPageId !== entry.id;
+    const actions = document.createElement("button");
+    actions.type = "button";
+    actions.className = "batch-thumb-actions";
+    actions.title = "Options for " + label;
+    actions.setAttribute("aria-label", "Options for " + label);
+    actions.innerHTML = '<i class="ri-more-2-fill" aria-hidden="true"></i>';
+    actions.addEventListener("click", function (event) {
+      event.stopPropagation();
+      selectedBatchPageId = entry.id;
+      updateBatchPageActions();
       document.getElementById("batchPageActionsDialog").showModal();
     });
-    strip.appendChild(preview);
+    card.append(preview, actions, activeBadge);
+    strip.appendChild(card);
   }
 
-  async function clearBatch() {
-    await persistBatchState([], [], batch.map(function (entry) { return entry.id; }));
+  async function clearBatch(additionalRemovedIds) {
+    await persistBatchState([], [], batch.map(function (entry) { return entry.id; }), additionalRemovedIds);
     batch.forEach(function (entry) { URL.revokeObjectURL(entry.previewUrl); });
     batch.splice(0, batch.length);
-    document.getElementById("batchStrip").replaceChildren();
-    const empty = document.createElement("p");
-    empty.className = "batch-empty";
-    empty.textContent = "Pages you add will appear here.";
-    document.getElementById("batchStrip").appendChild(empty);
+    selectedBatchPageId = "";
+    selectedBatchPageIds.clear();
+    copiedBatchPage = null;
+    pageSelectionMode = false;
+    document.getElementById("createLayout").classList.remove("page-selection-mode");
+    document.getElementById("pageSelectionToolbar").hidden = true;
+    renderBatchStrip();
     updateBatchControls();
   }
 
@@ -4642,22 +6221,29 @@
   }
 
   async function loadVersionInfo(force) {
+    const cacheId = getApiCacheId("version-info", "catalog", "shared");
+    const cached = await readApiCache(cacheId);
+    if (cached && typeof cached === "object") versionInfo = Object.assign(versionInfo, cached);
     const activityId = beginNetworkActivity("Checking for updates…");
     try {
-      const response = await fetch("./download/version.json?_t=" + Date.now(), { cache: force ? "no-store" : "default" });
+      const response = await fetch("./download/version.json", { cache: force ? "no-store" : "default" });
       if (!response.ok) throw new Error("Version catalog returned HTTP " + response.status + ".");
       const data = await response.json();
       versionInfo = Object.assign(versionInfo, data);
+      await writeApiCache(cacheId, data);
     } catch (error) {
       console.warn("Could not load the version catalog.", error);
       if (force) showToast("Couldn't load the latest version details. Showing the saved version.");
     } finally {
       endNetworkActivity(activityId);
     }
-    document.getElementById("appVersion").textContent = versionInfo.versionName || "1.0.0";
+    document.getElementById("appVersion").textContent =
+      (androidVersionInfo && androidVersionInfo.versionName) || versionInfo.versionName || "1.0.0";
     document.getElementById("websiteVersion").textContent = versionInfo.appVersion || "1.0.0";
     if (!apiReady) {
-      document.getElementById("updateStatus").textContent = "App " + (versionInfo.versionName || "1.0.0") + " · Website " + (versionInfo.appVersion || "1.0.0");
+      document.getElementById("updateStatus").textContent =
+        "App " + ((androidVersionInfo && androidVersionInfo.versionName) || versionInfo.versionName || "1.0.0") +
+        " · Website " + (versionInfo.appVersion || "1.0.0");
     }
     return versionInfo;
   }
@@ -4764,8 +6350,10 @@
       document.getElementById("authDialog").close();
       form.reset();
       await loadShelf();
-      await loadNotifications(false);
+      await loadNotifications();
       await loadFriendsFeed();
+      if (pendingAndroidPushToken && androidPushReady) registerAndroidPushToken(pendingAndroidPushToken);
+      maybeResumePendingPublish();
       showToast("Welcome, " + (result.user.displayName || result.user.username) + ".");
     } catch (error) {
       setFormMessage(messageId, error.message || "Sign-in failed.");
@@ -4790,8 +6378,10 @@
       form.reset();
       document.getElementById("authDialog").close();
       await loadShelf();
-      await loadNotifications(false);
+      await loadNotifications();
       await loadFriendsFeed();
+      if (pendingAndroidPushToken && androidPushReady) registerAndroidPushToken(pendingAndroidPushToken);
+      maybeResumePendingPublish();
       showToast("Your password was updated.");
     } catch (error) {
       setFormMessage("upgradeMessage", error.message || "Could not update your password.");
@@ -4810,6 +6400,12 @@
     badge.hidden = unread === 0;
     badge.textContent = String(Math.min(unread, 99));
     list.replaceChildren();
+    if (notificationsError) {
+      const errorMessage = document.createElement("p");
+      errorMessage.className = "empty-message";
+      errorMessage.textContent = notificationsError;
+      list.appendChild(errorMessage);
+    }
     if (!account) {
       const empty = document.createElement("p");
       empty.className = "empty-message";
@@ -4817,7 +6413,7 @@
       list.appendChild(empty);
       return;
     }
-    if (!notifications.length) {
+    if (!notifications.length && !notificationsError) {
       const empty = document.createElement("p");
       empty.className = "empty-message";
       empty.textContent = notificationsLoading
@@ -4841,22 +6437,48 @@
     });
   }
 
-  async function loadNotifications(showError) {
+  async function loadNotifications(refresh) {
     const requestId = ++notificationsRequestId;
     if (!account || !apiReady) {
-      notifications = [];
+      const scope = getApiCacheScope();
+      const cacheId = getApiCacheId("notifications", "all", scope);
+      const cached = await readApiCache(cacheId);
+      if (requestId !== notificationsRequestId || scope !== getApiCacheScope()) return;
+      notifications = cached && Array.isArray(cached.notifications) ? cached.notifications : [];
+      notificationsLoading = false;
+      notificationsError = "";
+      renderNotifications();
+      return;
+    }
+    const scope = getApiCacheScope();
+    const cacheId = getApiCacheId("notifications", "all", scope);
+    const cached = await readApiCache(cacheId);
+    if (requestId !== notificationsRequestId || scope !== getApiCacheScope()) return;
+    if (cached && Array.isArray(cached.notifications)) {
+      notifications = cached.notifications;
+      notificationsError = "";
+    }
+    if (!apiReady || refresh === false) {
       notificationsLoading = false;
       renderNotifications();
       return;
     }
+    notificationsError = "";
     notificationsLoading = true;
     renderNotifications();
     try {
       const result = await apiRequest("getNotifications", { sessionToken: account.sessionToken });
-      if (requestId !== notificationsRequestId) return;
+      if (requestId !== notificationsRequestId || scope !== getApiCacheScope()) return;
+      if (!result || !Array.isArray(result.notifications)) {
+        throw new Error("The account service returned invalid notifications.");
+      }
+      await writeApiCache(cacheId, result);
       notifications = Array.isArray(result.notifications) ? result.notifications : [];
     } catch (error) {
-      if (requestId === notificationsRequestId && showError) showToast(error.message || "Could not load notifications.");
+      if (requestId === notificationsRequestId && scope === getApiCacheScope()) {
+        notificationsError = error.message || "Could not load notifications.";
+        console.error("Could not load notifications.", error);
+      }
     } finally {
       if (requestId === notificationsRequestId) {
         notificationsLoading = false;
@@ -4875,15 +6497,23 @@
     const sessionToken = account.sessionToken;
     notificationsRequestId += 1;
     notificationsLoading = false;
+    notificationsError = "";
     notifications = notifications.map(function (item) { return Object.assign({}, item, { isRead: true }); });
     renderNotifications();
     try {
       await apiRequest("markNotificationsRead", { sessionToken: sessionToken });
+      if (account && account.sessionToken === sessionToken) {
+        await writeApiCache(getApiCacheId("notifications", "all"), {
+          notifications: notifications,
+          unreadCount: 0
+        });
+      }
     } catch (error) {
       if (account && account.sessionToken === sessionToken) {
         notifications = previousNotifications;
+        notificationsError = error.message || "Could not mark notifications as read.";
         renderNotifications();
-        showToast(error.message || "Could not mark notifications as read.");
+        console.error("Could not mark notifications as read.", error);
       }
     } finally {
       button.disabled = false;
@@ -5177,9 +6807,9 @@
     context.restore();
   }
 
-  function paintFrontCover(context, title, creator, publishedAt, subtitle) {
+  function paintFrontCover(context, title, creator, publishedAt, subtitle, category) {
     const W = A4_WIDTH, H = A4_HEIGHT, cx = W / 2;
-    const palette = getBookThemePalette();
+    const palette = getBookThemePalette(category);
     context.fillStyle = palette.primary;
     context.fillRect(0, 0, W, H);
     paintCoverDetails(context, palette);
@@ -5214,14 +6844,14 @@
     const titleTop = 760 - (lines.length - 1) * lineHeight / 2;
     lines.forEach(function (line, index) { context.fillText(line, cx, titleTop + index * lineHeight, 960); });
 
-    const category = document.getElementById("bookCategory").value.toUpperCase();
+    const categoryLabel = String(category || document.getElementById("bookCategory").value).toUpperCase();
     context.fillStyle = palette.light;
     drawRoundedRect(context, cx - 145, 1004, 290, 54, 27);
     context.fill();
     context.fillStyle = palette.dark;
     context.font = '700 19px "DM Sans", sans-serif';
     setLetterSpacing(context, "3px");
-    context.fillText(category, cx, 1039, 270);
+    context.fillText(categoryLabel, cx, 1039, 270);
     setLetterSpacing(context, "0px");
     if (subtitle) {
       context.fillStyle = "rgba(255,253,248,.86)";
@@ -5242,9 +6872,9 @@
     context.fillText("PUBLISHED  ·  " + publishedAt.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }), cx, 1570, 900);
   }
 
-  function paintBackCover(context, title, creator, publishedAt, subtitle) {
+  function paintBackCover(context, title, creator, publishedAt, subtitle, category) {
     const W = A4_WIDTH, H = A4_HEIGHT, cx = W / 2;
-    const palette = getBookThemePalette();
+    const palette = getBookThemePalette(category);
     context.fillStyle = palette.dark;
     context.fillRect(0, 0, W, H);
     paintCoverDetails(context, palette);
@@ -5289,7 +6919,7 @@
     setLetterSpacing(context, "0px");
   }
 
-  async function renderCover(kind, title, creator, publishedAt) {
+  async function renderCover(kind, title, creator, publishedAt, subtitle, category) {
     await ensureCoverFonts();
     const canvasElement = document.createElement("canvas");
     canvasElement.width = A4_WIDTH;
@@ -5298,16 +6928,27 @@
     const label = kind === "front" ? "front" : "back";
     if (!context) throw new Error("The " + label + " cover couldn't be prepared. Please try again.");
     const paint = kind === "front" ? paintFrontCover : paintBackCover;
-    paint(context, title, creator, publishedAt, getCoverSubtitle());
+    paint(context, title, creator, publishedAt, subtitle === undefined ? getCoverSubtitle() : subtitle, category);
     return canvasToPngBlob(canvasElement, "The " + label + " cover couldn't be prepared. Please try again.");
   }
 
-  function createBookFrontCover(title, creator, publishedAt) {
-    return renderCover("front", title, creator, publishedAt);
+  function createBookFrontCover(title, creator, publishedAt, subtitle, category) {
+    return renderCover("front", title, creator, publishedAt, subtitle, category);
   }
 
-  function createBookBackCover(title, creator, publishedAt) {
-    return renderCover("back", title, creator, publishedAt);
+  function createBookBackCover(title, creator, publishedAt, subtitle, category) {
+    return renderCover("back", title, creator, publishedAt, subtitle, category);
+  }
+
+  function createBackCoverSpacer() {
+    const blankPage = document.createElement("canvas");
+    blankPage.width = A4_WIDTH;
+    blankPage.height = A4_HEIGHT;
+    const context = blankPage.getContext("2d");
+    if (!context) throw new Error("The blank page before the back cover couldn't be prepared.");
+    context.fillStyle = "#fffdf8";
+    context.fillRect(0, 0, A4_WIDTH, A4_HEIGHT);
+    return canvasToPngBlob(blankPage, "The blank page before the back cover couldn't be prepared.");
   }
 
   async function createArchivePdf(pages, compressImages) {
@@ -5321,7 +6962,202 @@
         : await blobToDataUrl(pages[index].blob);
       pdf.addImage(dataUrl, dataUrl.indexOf("data:image/jpeg") === 0 ? "JPEG" : "PNG", 0, 0, 210, 297);
     }
-    return blobToDataUrl(pdf.output("blob"));
+    return pdf.output("blob");
+  }
+
+  async function createPendingPublishState(title) {
+    const uploadId = "UP_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 12);
+    const creator = getBookCreatorName();
+    const publishedAt = new Date();
+    const subtitle = getCoverSubtitle();
+    const category = document.getElementById("bookCategory").value;
+    const frontRecordId = BOOK_UPLOAD_COVER_PREFIX + uploadId + ":front";
+    const backRecordId = BOOK_UPLOAD_COVER_PREFIX + uploadId + ":back";
+    const spacerRecordId = batch.length % 2 === 1
+      ? BOOK_UPLOAD_SPACER_PREFIX + uploadId + ":before-back"
+      : "";
+    const pages = [{
+      name: "Front cover",
+      recordId: frontRecordId,
+      blob: null
+    }].concat(batch.map(function (entry) {
+      return {
+        name: entry.name,
+        recordId: BOOK_BATCH_RECORD_PREFIX + entry.id,
+        blob: entry.blob
+      };
+    }), spacerRecordId ? [{
+      name: "Blank page",
+      recordId: spacerRecordId,
+      blob: null
+    }] : [], [{
+      name: "Back cover",
+      recordId: backRecordId,
+      blob: null
+    }]);
+    const userId = String(account.user.userId || "");
+    if (!userId) throw new Error("Your account details couldn't be verified for this upload. Please sign in again.");
+    const state = {
+      uploadId: uploadId,
+      ownerId: userId,
+      ownerUsername: String(account.user.username || ""),
+      title: title,
+      creator: creator,
+      subtitle: subtitle,
+      publishedAt: publishedAt.toISOString(),
+      category: category,
+      privacy: toApiPrivacy(document.getElementById("publishPrivacy").value),
+      stage: "preparing",
+      bookId: "",
+      shareUrlSuffix: "",
+      nextPage: 0,
+      archiveRecordId: BOOK_UPLOAD_ARCHIVE_PREFIX + uploadId,
+      archiveBlob: null,
+      pages: pages
+    };
+    await persistPublishState(state);
+    publishState = state;
+    updateBatchControls();
+
+    const frontCover = await createBookFrontCover(title, creator, publishedAt, subtitle, category);
+    const backCover = await createBookBackCover(title, creator, publishedAt, subtitle, category);
+    pages[0].blob = frontCover;
+    pages[pages.length - 1].blob = backCover;
+    const records = [
+      { id: frontRecordId, blob: frontCover },
+      { id: backRecordId, blob: backCover }
+    ];
+    if (spacerRecordId) {
+      const spacerPage = pages.find(function (page) { return page.recordId === spacerRecordId; });
+      if (!spacerPage) throw new Error("The blank page before the back cover couldn't be placed.");
+      spacerPage.blob = await createBackCoverSpacer();
+      records.push({ id: spacerRecordId, blob: spacerPage.blob });
+    }
+    await persistPublishState(state, records);
+    return state;
+  }
+
+  async function persistPendingPublishCovers() {
+    const covers = publishState.pages.filter(function (page) {
+      return page.recordId.indexOf(BOOK_UPLOAD_COVER_PREFIX) === 0;
+    });
+    if (covers.length !== 2) {
+      throw new Error("The book covers couldn't be restored. Keep this page open and try again.");
+    }
+    const publishedAt = new Date(publishState.publishedAt);
+    if (!Number.isFinite(publishedAt.getTime())) throw new Error("The saved cover date is invalid.");
+    for (const page of covers) {
+      if (page.blob instanceof Blob) continue;
+      const isFrontCover = page.recordId.slice(-6) === ":front";
+      const makeCover = isFrontCover ? createBookFrontCover : createBookBackCover;
+      page.blob = await makeCover(
+        publishState.title,
+        publishState.creator,
+        publishedAt,
+        publishState.subtitle,
+        publishState.category
+      );
+    }
+    await persistPublishState(publishState, covers.map(function (page) {
+      return { id: page.recordId, blob: page.blob };
+    }));
+  }
+
+  async function persistPendingPublishSpacer() {
+    const spacer = publishState.pages.find(function (page) {
+      return page.recordId.indexOf(BOOK_UPLOAD_SPACER_PREFIX) === 0;
+    });
+    if (!spacer || spacer.blob instanceof Blob) return;
+    spacer.blob = await createBackCoverSpacer();
+    await persistPublishState(publishState, [{ id: spacer.recordId, blob: spacer.blob }]);
+  }
+
+  async function preparePublishArchive() {
+    if (!publishState) throw new Error("The saved upload details couldn't be found.");
+    await persistPendingPublishCovers();
+    await persistPendingPublishSpacer();
+    let archiveBlob = publishState.archiveBlob;
+    let pdfDataUrl = archiveBlob ? await blobToDataUrl(archiveBlob) : "";
+    if (!archiveBlob || pdfDataUrl.length > MAX_PDF_DATA_URL_BYTES) {
+      setPublishProgress("Preparing the PDF archive…", true);
+      archiveBlob = await createArchivePdf(publishState.pages, false);
+      pdfDataUrl = await blobToDataUrl(archiveBlob);
+      if (pdfDataUrl.length > MAX_PDF_DATA_URL_BYTES) {
+        archiveBlob = await createArchivePdf(publishState.pages, true);
+        pdfDataUrl = await blobToDataUrl(archiveBlob);
+      }
+      if (pdfDataUrl.length > MAX_PDF_DATA_URL_BYTES) {
+        throw new Error("This book's archive is too large to send at once. Try making two smaller books.");
+      }
+      publishState.archiveBlob = archiveBlob;
+      publishState.stage = "archive";
+      await persistPublishState(publishState, [{ id: publishState.archiveRecordId, blob: archiveBlob }]);
+    }
+    return pdfDataUrl;
+  }
+
+  async function completePendingPublish() {
+    if (!publishState || publishState.stage !== "complete") return;
+    const completed = publishState;
+    await clearBatch(pendingPublishCleanupIds(completed));
+    publishState = null;
+    isPublishing = false;
+    publishProgressMessage = "";
+    publishProgressIndeterminate = false;
+    updateBatchControls();
+
+    try {
+      await loadShelf();
+    } catch (error) {
+      console.error("The book was published, but the bookshelf couldn't be refreshed.", error);
+    }
+    const shareUrl = new URL(location.href);
+    shareUrl.hash = "";
+    shareUrl.searchParams.set("book", completed.bookId);
+    shareUrl.searchParams.set("focus", "1");
+    if (completed.shareUrlSuffix) {
+      const shareParams = new URLSearchParams(completed.shareUrlSuffix.replace(/^\?/, ""));
+      if (shareParams.has("token")) shareUrl.searchParams.set("token", shareParams.get("token"));
+    }
+    let copied = false;
+    if (isAndroidApp() || (navigator.clipboard && navigator.clipboard.writeText)) {
+      try {
+        await copyTextToClipboard(shareUrl.toString());
+        copied = true;
+      } catch (error) {
+        console.error("The published book's sharing link couldn't be copied.", error);
+      }
+    }
+    if (copied) showToast("Your book is ready. Its sharing link is copied.");
+    else showToast("Your book is ready.");
+    switchView("book");
+  }
+
+  function maybeResumePendingPublish() {
+    if (!batchRestoreComplete || !backendCheckComplete || !publishState ||
+        isPublishing || pendingPublishResumeStarted) return;
+    if (!account) {
+      setPublishProgress("Upload saved · sign in to continue.", false);
+      return;
+    }
+    if (String(account.user.userId || "") !== publishState.ownerId) {
+      setPublishProgress("Upload saved · sign in as @" + (publishState.ownerUsername || "the original account") + " to continue.", false);
+      return;
+    }
+    if (!apiReady) {
+      setPublishProgress("Upload saved · the account service is unavailable. Continue when it is back online.", false);
+      return;
+    }
+    if (!publishState.bookId && !resumableUploadsReady) {
+      setPublishProgress("Upload saved · update the publishing service to resume safely.", false);
+      return;
+    }
+    pendingPublishResumeStarted = true;
+    setPublishProgress(publishState.stage === "complete" ? "Book uploaded · clearing saved files…" : "Resuming your book upload…", false);
+    window.setTimeout(function () {
+      pendingPublishResumeStarted = false;
+      if (publishState && !isPublishing) publishBook();
+    }, 0);
   }
 
   async function publishBook() {
@@ -5329,10 +7165,12 @@
       showToast("Save or cancel the page edit before publishing.");
       return;
     }
-    if (!batch.length) return;
+    if (!batch.length && !publishState) return;
     if (isPublishing) return;
     if (!apiReady) {
-      showToast("Book publishing is getting an update. Please try again later.");
+      showToast(navigator.onLine
+        ? "The publishing service isn't ready. Please try again later."
+        : "You're offline. Reconnect to publish your book.");
       return;
     }
     if (!account) {
@@ -5340,8 +7178,16 @@
       showToast("Log in before publishing a book.");
       return;
     }
-    const title = document.getElementById("bookTitle").value.trim();
-    if (!title) {
+    if (publishState && String(account.user.userId || "") !== publishState.ownerId) {
+      showToast("Sign in as @" + (publishState.ownerUsername || "the original account") + " to continue this upload.");
+      return;
+    }
+    if ((!publishState || !publishState.bookId) && !resumableUploadsReady) {
+      showToast("Book uploads need a publishing-service update before they can be safely resumed. Please try again after the service is updated.");
+      return;
+    }
+    const title = publishState ? publishState.title : document.getElementById("bookTitle").value.trim();
+    if (!publishState && !title) {
       showToast("Give your book a title first.");
       document.getElementById("bookTitle").focus();
       return;
@@ -5351,40 +7197,35 @@
     button.classList.add("is-loading");
     button.setAttribute("aria-busy", "true");
     isPublishing = true;
+    setPublishProgress(publishState ? "Resuming your book upload…" : "Preparing your book for upload…", !publishState);
     updateBatchControls();
     try {
       if (!publishState) {
-        const creator = getBookCreatorName();
-        const publishedAt = new Date();
-        const frontCover = await createBookFrontCover(title, creator, publishedAt);
-        const backCover = await createBookBackCover(title, creator, publishedAt);
-        const pages = [{
-          name: "Front cover",
-          blob: frontCover
-        }].concat(batch, [{
-          name: "Back cover",
-          blob: backCover
-        }]);
-        let pdfDataUrl = await createArchivePdf(pages, false);
-        if (pdfDataUrl.length > MAX_PDF_DATA_URL_BYTES) pdfDataUrl = await createArchivePdf(pages, true);
-        if (pdfDataUrl.length > MAX_PDF_DATA_URL_BYTES) {
-          throw new Error("This book's archive is too large to send at once. Try making two smaller books.");
-        }
+        publishState = await createPendingPublishState(title);
+        updateBatchControls();
+      }
+      if (publishState.stage === "complete") {
+        await completePendingPublish();
+        return;
+      }
+      if (!publishState.bookId) {
+        const pdfDataUrl = await preparePublishArchive();
+        setPublishProgress("Uploading file 1 of " + (publishState.pages.length + 1) + ": PDF archive…", false);
         const archive = await apiRequest("createBookBatch", {
           sessionToken: account.sessionToken,
-          title: title,
-          category: document.getElementById("bookCategory").value,
-          privacy: toApiPrivacy(document.getElementById("publishPrivacy").value),
+          uploadId: publishState.uploadId,
+          title: publishState.title,
+          category: publishState.category,
+          privacy: publishState.privacy,
           pdfDataUrl: pdfDataUrl,
           pages: []
         });
         if (!archive.bookId) throw new Error("Your book file couldn't be saved. Please try again.");
-        publishState = {
-          bookId: archive.bookId,
-          nextPage: 0,
-          shareUrlSuffix: archive.shareUrlSuffix || "",
-          pages: pages
-        };
+        publishState.bookId = archive.bookId;
+        publishState.shareUrlSuffix = archive.shareUrlSuffix || "";
+        publishState.stage = "pages";
+        await persistPublishState(publishState, [], [publishState.archiveRecordId]);
+        publishState.archiveBlob = null;
         updateBatchControls();
       }
       const pagesToPublish = publishState.pages;
@@ -5392,6 +7233,12 @@
         const start = publishState.nextPage;
         const end = Math.min(start + PAGE_CHUNK_SIZE, pagesToPublish.length);
         const pages = [];
+        const lastIndex = end - 1;
+        setPublishProgress(
+          "Uploading file " + (start + 2) + " of " + (pagesToPublish.length + 1) + ": " +
+            pagesToPublish[start].name + (lastIndex > start ? " +" + (lastIndex - start) + " more" : ""),
+          false
+        );
         for (let index = start; index < end; index += 1) {
           pages.push({
             pageNumber: index + 1,
@@ -5404,42 +7251,38 @@
           pages: pages
         });
         publishState.nextPage = end;
-        showToast("Saving page " + end + " of " + pagesToPublish.length + "…");
+        await persistPublishState(publishState);
+        updateBatchControls();
       }
-      const bookId = publishState.bookId;
-      const shareUrlSuffix = publishState.shareUrlSuffix;
-      publishState = null;
-      updateBatchControls();
-      await loadShelf();
-      const shareUrl = new URL(location.href);
-      shareUrl.hash = "";
-      shareUrl.searchParams.set("book", bookId);
-      shareUrl.searchParams.set("focus", "1");
-      if (shareUrlSuffix) {
-        const shareParams = new URLSearchParams(shareUrlSuffix.replace(/^\?/, ""));
-        if (shareParams.has("token")) shareUrl.searchParams.set("token", shareParams.get("token"));
-      }
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(shareUrl.toString());
-        showToast("Your book is ready. Its sharing link is copied.");
-      } else {
-        showToast("Your book is ready.");
-      }
-      try {
-        await clearBatch();
-      } catch (clearError) {
-        console.error("The published book's local draft couldn't be cleared.", clearError);
-        showToast("Your book was published, but its local draft couldn't be cleared from this device.");
-      }
-      switchView("book");
+      publishState.stage = "complete";
+      publishState.nextPage = pagesToPublish.length;
+      await persistPublishState(publishState);
+      setPublishProgress("All " + (pagesToPublish.length + 1) + " files uploaded · clearing saved files…", false);
+      await completePendingPublish();
     } catch (error) {
       console.error("Could not publish this book.", error);
+      if (publishState) {
+        const pages = publishState.pages.length;
+        const completed = publishState.bookId ? 1 + publishState.nextPage : 0;
+        const total = pages + 1;
+        setPublishProgress(
+          publishState.stage === "complete"
+            ? "Book uploaded · local cleanup is waiting. Tap Continue to finish."
+            : "Upload paused · " + completed + " of " + total + " files uploaded. Tap Continue to resume.",
+          false
+        );
+      }
       showToast(error.message || "Your book couldn't be published. Please try again.");
     } finally {
       isPublishing = false;
+      publishProgressIndeterminate = false;
+      updateBatchControls();
       button.classList.remove("is-loading");
       button.setAttribute("aria-busy", "false");
-      updateBatchControls();
+      if (!publishState) {
+        publishProgressMessage = "";
+        renderNetworkActivity();
+      }
     }
   }
 
@@ -5677,19 +7520,55 @@
     if (selected) await removeCanvasItem(selected.id);
   });
   document.getElementById("clearPage").addEventListener("click", function () { clearCurrentPage(true); });
-  document.getElementById("continueAfterAdd").addEventListener("click", function () {
-    document.getElementById("afterAddDialog").close();
+  document.getElementById("copyBatchPage").addEventListener("click", function () {
+    const entry = batch.find(function (page) { return page.id === selectedBatchPageId; });
+    if (!entry) return;
+    copiedBatchPage = {
+      blob: entry.blob,
+      snapshot: entry.snapshot ? JSON.parse(JSON.stringify(entry.snapshot)) : null
+    };
+    updateBatchPageActions();
+    showToast("Page copied. Choose a page and paste it after that page.");
   });
-  document.getElementById("clearAfterAdd").addEventListener("click", function () {
-    document.getElementById("afterAddDialog").close();
-    clearCurrentPage(false);
+  document.getElementById("pasteBatchPage").addEventListener("click", async function () {
+    if (!copiedBatchPage || !selectedBatchPageId) return;
+    try {
+      const entry = await insertBatchPage(selectedBatchPageId, copiedBatchPage.blob, "Copied page", copiedBatchPage.snapshot);
+      selectedBatchPageId = entry.id;
+      updateBatchPageActions();
+      showToast("Copied page pasted into the book.");
+    } catch (error) {
+      console.error("Could not paste the copied book page.", error);
+      showToast(error.message || "The copied page couldn't be pasted.");
+    }
   });
-  document.getElementById("editBatchPage").addEventListener("click", function () {
-    const id = selectedBatchPageId;
-    selectedBatchPageId = "";
-    document.getElementById("batchPageActionsDialog").close();
-    if (id) openBatchPageForEditing(id);
+  document.getElementById("duplicateBatchPage").addEventListener("click", async function () {
+    const source = batch.find(function (page) { return page.id === selectedBatchPageId; });
+    if (!source) return;
+    try {
+      const snapshot = source.snapshot ? JSON.parse(JSON.stringify(source.snapshot)) : null;
+      const entry = await insertBatchPage(source.id, source.blob, "Copy of " + source.name, snapshot);
+      selectedBatchPageId = entry.id;
+      updateBatchPageActions();
+      showToast("Page duplicated.");
+    } catch (error) {
+      console.error("Could not duplicate the saved book page.", error);
+      showToast(error.message || "This page couldn't be duplicated.");
+    }
   });
+  document.getElementById("moveBatchPageEarlier").addEventListener("click", function () {
+    const index = batch.findIndex(function (page) { return page.id === selectedBatchPageId; });
+    if (index > 0) moveBatchPage(selectedBatchPageId, index - 1);
+  });
+  document.getElementById("moveBatchPageLater").addEventListener("click", function () {
+    const index = batch.findIndex(function (page) { return page.id === selectedBatchPageId; });
+    if (index >= 0 && index < batch.length - 1) moveBatchPage(selectedBatchPageId, index + 1);
+  });
+  document.getElementById("togglePageSelection").addEventListener("click", function () {
+    setPageSelectionMode(!pageSelectionMode);
+  });
+  document.getElementById("selectAllPages").addEventListener("click", toggleSelectAllBatchPages);
+  document.getElementById("deleteSelectedPages").addEventListener("click", deleteSelectedBatchPages);
   document.getElementById("deleteBatchPage").addEventListener("click", function () {
     const id = selectedBatchPageId;
     selectedBatchPageId = "";
@@ -5697,16 +7576,6 @@
     if (id) removeBatchPage(id);
   });
   document.getElementById("cancelBatchPageEdit").addEventListener("click", cancelBatchPageEdit);
-  document.getElementById("imageInput").addEventListener("change", function (event) {
-    const file = event.target.files && event.target.files[0];
-    event.target.value = "";
-    importEditorPicture(file, "image");
-  });
-  document.getElementById("fullPhotoInput").addEventListener("change", function (event) {
-    const file = event.target.files && event.target.files[0];
-    event.target.value = "";
-    importEditorPicture(file, "full");
-  });
   document.getElementById("backgroundInput").addEventListener("change", function (event) {
     const file = event.target.files && event.target.files[0];
     event.target.value = "";
@@ -5795,6 +7664,40 @@
       openEditorToolsPane(button.dataset.editorPane);
     });
   });
+  function setPageThumbnailsExpanded(expanded, persist) {
+    const layout = document.getElementById("createLayout");
+    layout.classList.toggle("pages-collapsed", !expanded);
+    settings.showPageThumbnails = expanded;
+    if (persist) persistSettings();
+    const count = batch.length;
+    const button = document.getElementById("togglePages");
+    document.getElementById("pageToggleCount").textContent = String(count);
+    button.setAttribute("aria-expanded", String(expanded));
+    button.setAttribute("aria-label", (expanded ? "Hide " : "Show ") + count + (count === 1 ? " page thumbnail" : " page thumbnails"));
+    button.title = expanded ? "Hide page thumbnails" : "Show page thumbnails";
+    button.querySelector("i").className = "ri-arrow-" + (expanded ? "down" : "up") + "-s-line";
+  }
+
+  function bindMobileLayoutToggle(buttonId, className, label) {
+    const button = document.getElementById(buttonId);
+    const icon = button.querySelector("i");
+    function sync(collapsed) {
+      button.setAttribute("aria-expanded", String(!collapsed));
+      button.setAttribute("aria-label", (collapsed ? "Show " : "Hide ") + label);
+      button.title = (collapsed ? "Show " : "Hide ") + label;
+      icon.className = "ri-arrow-" + (collapsed ? "up" : "down") + "-s-line";
+    }
+    button.addEventListener("click", function () {
+      const collapsed = document.getElementById("createLayout").classList.toggle(className);
+      sync(collapsed);
+    });
+    sync(document.getElementById("createLayout").classList.contains(className));
+  }
+  bindMobileLayoutToggle("toggleMobileTools", "mobile-tools-collapsed", "tool bar");
+  document.getElementById("togglePages").addEventListener("click", function () {
+    setPageThumbnailsExpanded(document.getElementById("createLayout").classList.contains("pages-collapsed"), true);
+  });
+  setPageThumbnailsExpanded(settings.showPageThumbnails, false);
   document.getElementById("selectionToolbar").addEventListener("click", function (event) {
     const button = event.target.closest("[data-selection-action]");
     if (!button) return;
@@ -5910,10 +7813,7 @@
   canvas.parentElement.addEventListener("pointerdown", function (event) {
     const target = event.target;
     if (target.closest && target.closest("#selectionToolbar, #selectionBounds, #canvasTextEditor, #canvasTextMove")) return;
-    const previewBounds = overflowCanvas.getBoundingClientRect();
-    const overPreview = event.clientX >= previewBounds.left && event.clientX <= previewBounds.right &&
-      event.clientY >= previewBounds.top && event.clientY <= previewBounds.bottom;
-    if (target !== canvas && !canvas.contains(target) && !overPreview) return;
+    if (target !== canvas && !canvas.contains(target)) return;
     if (activeInlineTextId) finishInlineTextEdit();
     const bounds = canvas.getBoundingClientRect();
     const x = (event.clientX - bounds.left) / bounds.width * A4_WIDTH;
@@ -5934,6 +7834,8 @@
         moveItems: moveItems,
         moveBounds: moveBounds,
         initialPositions: moveItems.map(function (member) { return { x: member.x, y: member.y }; }),
+        initialGroupX: item.groupX,
+        initialGroupY: item.groupY,
         startX: x,
         startY: y,
         moved: false,
@@ -6014,6 +7916,13 @@
         member.x = dragState.initialPositions[index].x + deltaX / A4_WIDTH;
         member.y = dragState.initialPositions[index].y + deltaY / A4_HEIGHT;
       });
+      if (dragState.item.groupType === "filmstrip" &&
+          Number.isFinite(dragState.initialGroupX) && Number.isFinite(dragState.initialGroupY)) {
+        dragState.moveItems.forEach(function (member) {
+          member.groupX = dragState.initialGroupX + deltaX / A4_WIDTH;
+          member.groupY = dragState.initialGroupY + deltaY / A4_HEIGHT;
+        });
+      }
     }
     drawCanvas(true);
   });
@@ -6032,9 +7941,6 @@
     const target = event.target;
     if (event.button !== 0 || target === canvas || canvas.contains(target) ||
         (target.closest && target.closest("#selectionToolbar, #selectionBounds, #canvasTextEditor, #canvasTextMove"))) return;
-    const previewBounds = overflowCanvas.getBoundingClientRect();
-    if (event.clientX >= previewBounds.left && event.clientX <= previewBounds.right &&
-        event.clientY >= previewBounds.top && event.clientY <= previewBounds.bottom) return;
     if (!selectedItemId && !activeInlineTextId) return;
     if (activeInlineTextId) finishInlineTextEdit();
     selectedItemId = null;
@@ -6045,19 +7951,27 @@
   canvas.parentElement.addEventListener("scroll", function () {
     syncSelectionToolbarPosition();
     syncInlineTextEditor();
-    syncOverflowPreviewGeometry();
   }, { passive: true });
   window.addEventListener("resize", function () {
     syncSelectionToolbarPosition();
     syncInlineTextEditor();
-    syncOverflowPreviewGeometry();
   });
   document.getElementById("bookTitle").addEventListener("input", saveDraft);
   document.getElementById("bookCategory").addEventListener("change", saveDraft);
   document.getElementById("publishPrivacy").addEventListener("change", saveDraft);
   document.getElementById("addToBatch").addEventListener("click", addCurrentPageToBatch);
+  document.getElementById("quickBookButton").addEventListener("click", function () {
+    if (publishState || isPublishing || isQuickGenerating || editingBatchPageId) return;
+    document.getElementById("quickBookInput").click();
+  });
+  document.getElementById("quickBookInput").addEventListener("change", function (event) {
+    const files = Array.from(event.currentTarget.files || []);
+    event.currentTarget.value = "";
+    generateQuickPhotoBook(files);
+  });
   document.getElementById("pdfInput").addEventListener("change", function (event) { convertPdf(event.target.files && event.target.files[0]); });
   document.getElementById("publishBook").addEventListener("click", publishBook);
+  document.getElementById("resumePublishButton").addEventListener("click", publishBook);
   document.getElementById("closeReader").addEventListener("click", function () { dialog.close(); });
   document.getElementById("previousPage").addEventListener("click", function () { turnPage(-1); });
   document.getElementById("nextPage").addEventListener("click", function () { turnPage(1); });
@@ -6074,6 +7988,7 @@
   dialog.addEventListener("click", function (event) { if (event.target === dialog) dialog.close(); });
   dialog.addEventListener("close", function () {
     bookOpenRequestId += 1;
+    setAndroidKeepScreenOn(false);
     if (getBookFullscreenElement() === document.documentElement) {
       exitBookFullscreen().catch(function () {
         showToast("The reader closed, but full screen couldn't close. Press Esc to leave it.");
@@ -6102,6 +8017,21 @@
     if (event.key === "ArrowLeft") turnPage(-1);
   });
   document.getElementById("accountAuthButton").addEventListener("click", function () { openAuth("login"); });
+  document.addEventListener("click", function (event) {
+    if (!isAndroidApp()) return;
+    const target = event.target;
+    const link = target && typeof target.closest === "function" ? target.closest("a[href]") : null;
+    if (!link || link.hasAttribute("download")) return;
+    let url;
+    try {
+      url = new URL(link.href, location.href);
+    } catch (error) {
+      return;
+    }
+    if ((url.protocol !== "http:" && url.protocol !== "https:") || url.origin === location.origin) return;
+    const opened = callAndroidBridge("AndroidIntent", "openExternalUrl", [url.toString()]);
+    if (opened.available) event.preventDefault();
+  });
   document.querySelectorAll(".auth-tab").forEach(function (tab) {
     tab.addEventListener("click", function () { setAuthMode(tab.dataset.authMode); });
   });
@@ -6125,13 +8055,14 @@
   });
   document.getElementById("notificationButton").addEventListener("click", async function (event) {
     const button = event.currentTarget;
+    if (isAndroidApp()) callAndroidBridge("AndroidPush", "requestPermission");
     document.getElementById("notificationDialog").showModal();
     renderNotifications();
     button.disabled = true;
     button.classList.add("is-loading");
     button.setAttribute("aria-busy", "true");
     try {
-      await loadNotifications(true);
+      await loadNotifications();
     } finally {
       button.disabled = false;
       button.classList.remove("is-loading");
@@ -6146,8 +8077,7 @@
     button.classList.add("is-loading");
     button.setAttribute("aria-busy", "true");
     try {
-      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error("Copy isn't available here.");
-      await navigator.clipboard.writeText(input.value);
+      await copyTextToClipboard(input.value);
       document.getElementById("shareLinkDialog").close();
       showToast("Book link copied.");
     } catch (error) {
@@ -6174,9 +8104,7 @@
     }
   });
   document.getElementById("openWalkthrough").addEventListener("click", openWalkthrough);
-  document.getElementById("closeWalkthrough").addEventListener("click", function () {
-    document.getElementById("walkthroughDialog").close();
-  });
+  document.getElementById("closeWalkthrough").addEventListener("click", closeWalkthrough);
   document.getElementById("walkthroughPrevious").addEventListener("click", function () {
     if (walkthroughIndex === 0) return;
     walkthroughIndex -= 1;
@@ -6184,16 +8112,24 @@
   });
   document.getElementById("walkthroughNext").addEventListener("click", function () {
     if (walkthroughIndex === walkthroughSteps.length - 1) {
-      document.getElementById("walkthroughDialog").close();
+      const returnView = walkthroughOriginView || "home";
+      closeWalkthrough(false);
       switchView("create");
+      createReturnView = returnView;
+      document.getElementById("editorAddPage").focus({ preventScroll: true });
       return;
     }
     walkthroughIndex += 1;
     renderWalkthroughStep();
   });
-  document.getElementById("walkthroughDialog").addEventListener("click", function (event) {
-    if (event.target === this) this.close();
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !document.getElementById("walkthroughDialog").hidden) {
+      event.preventDefault();
+      closeWalkthrough();
+    }
   });
+  window.addEventListener("resize", positionWalkthrough);
+  document.addEventListener("scroll", positionWalkthrough, true);
   document.querySelectorAll(".editor-tool-buttons, .horizontal-book-shelf, .bookshelf .book-grid, .batch-strip")
     .forEach(bindWheelToHorizontalScroll);
   document.getElementById("friendsFeedSearch").addEventListener("input", renderFriendsFeed);
@@ -6265,7 +8201,7 @@
       form.reset();
       setFormMessage("friendMessage", "Friend added. Their shared books will appear here.", true);
       await loadFriendsFeed();
-      await loadNotifications(false);
+      await loadNotifications();
     } catch (error) {
       setFormMessage("friendMessage", error.message || "Could not add that friend.");
     } finally {
@@ -6283,12 +8219,28 @@
     button.setAttribute("aria-busy", "true");
     try {
       if (!apiReady) throw new Error("The updated secure logout service isn't available. Reconnect and try again.");
-      await apiRequest("logout", { sessionToken: token });
+      const logoutPayload = { sessionToken: token };
+      if (isAndroidApp()) {
+        const nativeToken = callAndroidBridge("AndroidPush", "getToken");
+        logoutPayload.deviceKey = getAndroidDeviceKey();
+        logoutPayload.deviceToken = pendingAndroidPushToken ||
+          (typeof nativeToken.value === "string" ? nativeToken.value : "");
+      }
+      await apiRequest("logout", logoutPayload);
+      const signedOutCacheScope = getApiCacheScope();
+      try {
+        await deleteApiCacheForScope(signedOutCacheScope);
+      } catch (error) {
+        console.error("Could not clear this account's saved data from the device.", error);
+      }
       account = null;
       settings.displayName = "";
       persistSettings();
       saveAccount();
       notifications = [];
+      notificationsError = "";
+      friendsFeedBooks = [];
+      friendsFeedLoading = false;
       notificationsRequestId += 1;
       notificationsLoading = false;
       books.splice(0, books.length);
@@ -6297,6 +8249,7 @@
       renderProfile();
       renderNotifications();
       renderFilteredBooks();
+      maybeResumePendingPublish();
       await Promise.allSettled([loadShelf(), loadFriendsFeed()]);
       showToast("You are signed out and this session was revoked.");
     } catch (error) {
@@ -6363,15 +8316,22 @@
     }
   });
   document.getElementById("motionSetting").addEventListener("change", function (event) { settings.reducedMotion = event.target.checked; persistSettings(); renderProfile(); });
+  document.getElementById("bookCoversSetting").addEventListener("change", function (event) {
+    settings.showBookCoversInEditor = event.currentTarget.checked;
+    persistSettings();
+    document.getElementById("createLayout").classList.toggle("book-covers-visible", settings.showBookCoversInEditor);
+  });
   document.getElementById("checkUpdates").addEventListener("click", async function (event) {
     const button = event.currentTarget;
     button.disabled = true;
     button.classList.add("is-loading");
     button.setAttribute("aria-busy", "true");
     try {
+      if (isAndroidApp()) callAndroidBridge("Android", "checkForUpdate");
       const version = await loadVersionInfo(true);
       if (!apiReady) renderBackendStatus();
-      showToast("Version details refreshed · app " + (version.versionName || "1.0.0") + ", website " + (version.appVersion || "1.0.0") + ".");
+      const installedVersion = (androidVersionInfo && androidVersionInfo.versionName) || version.versionName || "1.0.0";
+      showToast("Version details refreshed · app " + installedVersion + ", website " + (version.appVersion || "1.0.0") + ".");
     } finally {
       button.disabled = false;
       button.classList.remove("is-loading");
@@ -6390,7 +8350,20 @@
   galleryReady.then(async function () {
     renderGallery();
     await restoreDraft();
-    await restoreBatch();
+    const hasSavedPageList = await restoreBatch();
+    if (!hasSavedPageList && batch.length === 0 && !publishState) {
+      const pageImages = [backgroundImage].concat(items.map(function (item) { return item.image; }))
+        .filter(function (image) { return image && !image.complete; });
+      await Promise.all(pageImages.map(function (image) {
+        return new Promise(function (resolve) {
+          image.addEventListener("load", resolve, { once: true });
+          image.addEventListener("error", resolve, { once: true });
+        });
+      }));
+      const initialPageSnapshot = createEditorHistorySnapshot();
+      await appendBatch(await canvasToBlob(), "Page 1", initialPageSnapshot);
+      await clearCurrentPage(false, true);
+    }
     resetEditorHistory();
     try {
       await loadCustomPageTurnSound();
@@ -6408,21 +8381,28 @@
   });
   updateBatchControls();
   setSidebarCollapsed(loadSidebarCollapsed(), false);
+  window.addEventListener("online", function () {
+    if (apiReady) maybeResumePendingPublish();
+    else checkBackend();
+  });
   const initialView = location.hash.slice(1);
   switchView(["home", "book", "create", "friends", "more"].includes(initialView) ? initialView : "home");
-  const sharedBookId = new URLSearchParams(location.search).get("book");
-  const shareToken = new URLSearchParams(location.search).get("token");
-  if (sharedBookId) {
+  const startupParams = new URLSearchParams(location.search);
+  const sharedBookId = startupParams.get("book");
+  const shareToken = startupParams.get("token");
+  const sharedPageNumber = Number(startupParams.get("page") || startupParams.get("pageNumber"));
+  const sharedPageIndex = Number.isInteger(sharedPageNumber) && sharedPageNumber > 0 ? sharedPageNumber - 1 : null;
+  const hasPendingNativeOpen = initializeAndroidIntegration();
+  const backendReadyPromise = checkBackend();
+  if (sharedBookId && !hasPendingNativeOpen) {
     const isLocalBook = books.some(function (book) { return book.id === sharedBookId; });
     if (isLocalBook) {
-      openBook(sharedBookId, new URLSearchParams(location.search).get("focus") === "1", shareToken);
+      openBook(sharedBookId, startupParams.get("focus") === "1", shareToken, null, sharedPageIndex);
     } else {
-      checkBackend().then(function () {
-        openBook(sharedBookId, new URLSearchParams(location.search).get("focus") === "1", shareToken);
+      backendReadyPromise.then(function () {
+        openBook(sharedBookId, startupParams.get("focus") === "1", shareToken, null, sharedPageIndex);
       });
     }
-  } else {
-    checkBackend();
   }
   /* ───────── Editor: zoom, pan, fullscreen ───────── */
   (function setupEditorStage() {
@@ -6442,7 +8422,6 @@
       rangeInput.value = String(Math.max(1, Math.min(400, percent)));
       if (typeof syncSelectionToolbarPosition === "function") syncSelectionToolbarPosition();
       if (typeof syncInlineTextEditor === "function") syncInlineTextEditor();
-      syncOverflowPreviewGeometry();
     }
     function fitScale() {
       const style = window.getComputedStyle(workspace);
@@ -6497,13 +8476,11 @@
     });
 
     workspace.addEventListener("wheel", function (event) {
-      if (!(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
       zoomBy(Math.exp(-event.deltaY * (event.deltaMode === 1 ? .08 : .0022)), event.clientX, event.clientY);
     }, { passive: false });
     workspace.addEventListener("scroll", function () {
       if (typeof syncSelectionToolbarPosition === "function") syncSelectionToolbarPosition();
-      syncOverflowPreviewGeometry();
     }, { passive: true });
 
     /* space + drag, or middle mouse, pans around the page */
@@ -6640,7 +8617,7 @@
     });
     function updateChip() {
       const count = batch.length;
-      chipText.textContent = count ? "Cover + " + count + (count === 1 ? " page" : " pages") + " + back" : "Front + back covers";
+      chipText.textContent = count ? count + (count === 1 ? " page" : " pages") : "Book";
     }
     updateChip();
     new MutationObserver(updateChip).observe(document.getElementById("batchCount"), { childList: true, characterData: true, subtree: true });
