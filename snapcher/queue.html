@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#ffffff" />
+<title>ArcherStudio — Get in line</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet" />
+<style>
+  :root { --ink:#000; --paper:#fff; --grey:#6b6b6b; --line:3px solid var(--ink); }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--paper); color:var(--ink); }
+  body { font:16px/1.5 "Courier Prime", Courier, monospace; min-height:100dvh;
+         padding:max(1rem, env(safe-area-inset-top)) 1.25rem max(1.5rem, env(safe-area-inset-bottom)); }
+  .brand { font:1.5rem/1 "Archivo Black", Impact, sans-serif; letter-spacing:-0.02em; margin:0 0 1.5rem;
+           border-bottom:var(--line); padding-bottom:.75rem; }
+  h2 { font:2rem/1.05 "Archivo Black", Impact, sans-serif; letter-spacing:-0.02em; margin:0 0 .75rem; }
+  p { margin:0 0 1rem; max-width:34ch; }
+  .muted { color:var(--grey); }
+  [hidden] { display:none !important; }
+  label { display:block; font-weight:700; margin:0 0 .35rem; }
+  input { width:100%; font:inherit; font-size:1.1rem; padding:.8rem; border:var(--line); border-radius:0;
+          margin-bottom:1rem; text-transform:uppercase; background:var(--paper); color:var(--ink); }
+  input:focus-visible, button:focus-visible { outline:3px dashed var(--ink); outline-offset:3px; }
+  .btn { display:block; width:100%; font:1.1rem "Archivo Black", Impact, sans-serif; padding:1rem; border:var(--line);
+         background:var(--ink); color:var(--paper); cursor:pointer; box-shadow:6px 6px 0 var(--ink);
+         transition:transform .08s, box-shadow .08s; }
+  .btn:active { transform:translate(6px,6px); box-shadow:0 0 0 var(--ink); }
+  .btn--ghost { background:var(--paper); color:var(--ink); }
+  .btn:disabled { opacity:.4; }
+  .error { border:var(--line); padding:.75rem; margin-bottom:1rem; font-weight:700; }
+
+  /* Ticket stub — the deli-counter number */
+  .stub { border:var(--line); padding:1.25rem 1.25rem 1.5rem; position:relative; margin:0 0 1.25rem; }
+  .stub::after { content:""; position:absolute; left:-3px; right:-3px; bottom:-14px; height:14px;
+    background:radial-gradient(circle at 7px 0, transparent 6px, var(--ink) 6.5px, var(--ink) 7.5px, transparent 8px) 0 0/14px 14px repeat-x; }
+  .stub__num { font:clamp(6rem, 42vw, 11rem)/.85 "Archivo Black", Impact, sans-serif; letter-spacing:-0.05em; margin:.25rem 0 .75rem; }
+  .stub__num::before { content:"#"; font-size:.4em; vertical-align:top; margin-right:.05em; }
+  .pulse { display:inline-block; width:.7rem; height:.7rem; background:var(--ink); border-radius:50%; margin-right:.4rem;
+           animation:pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity:.15; } }
+
+  /* Frame + filter pickers */
+  .choices { display:grid; gap:.6rem; margin:0 0 1.25rem; }
+  .choices--row { grid-template-columns:repeat(auto-fill, minmax(7rem, 1fr)); }
+  .choice { border:var(--line); padding:.85rem; font:inherit; font-weight:700; text-align:left; background:var(--paper); color:var(--ink); cursor:pointer; }
+  .choice[aria-pressed="true"] { background:var(--ink); color:var(--paper); }
+
+  /* Shooting controls */
+  .counter { display:flex; gap:.5rem; margin:0 0 1.5rem; }
+  .counter span { flex:1; height:14px; border:var(--line); }
+  .counter span.on { background:var(--ink); }
+  .shutter { width:min(62vw, 15rem); aspect-ratio:1; border-radius:50%; border:6px solid var(--ink); background:var(--paper);
+             display:grid; place-items:center; margin:0 auto 1.5rem; cursor:pointer; }
+  .shutter::before { content:""; width:78%; aspect-ratio:1; border-radius:50%; background:var(--ink); transition:transform .1s; }
+  .shutter:active::before { transform:scale(.88); }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:.75rem; }
+  .flash { position:fixed; inset:0; background:#fff; opacity:0; pointer-events:none; z-index:20; }
+  .flash.go { animation:flash .45s ease-out; }
+  @keyframes flash { 0% { opacity:1; } 100% { opacity:0; } }
+
+  /* The printer — finished strip feeds out of a slot */
+  .printer { margin:0 auto 1.5rem; width:min(78vw, 17rem); }
+  .printer__slot { height:22px; background:var(--ink); border-radius:4px; position:relative; z-index:2; }
+  .printer__paper { overflow:hidden; margin:-6px 10px 0; }
+  .printer__paper img { display:block; width:100%; transform:translateY(-101%); background:#eee; box-shadow:0 2px 0 var(--ink); }
+  .printing img { animation:feed 4.2s cubic-bezier(.3,.1,.3,1) forwards; }
+  @keyframes feed { 0% { transform:translateY(-101%); } 12%,18% { transform:translateY(-88%); }
+                    40%,46% { transform:translateY(-55%); } 70%,74% { transform:translateY(-22%); } 100% { transform:translateY(0); } }
+  .code { font:2.6rem/1 "Archivo Black", Impact, sans-serif; letter-spacing:.12em; border:var(--line); padding:.8rem; text-align:center; margin:.25rem 0 1rem; }
+  .links { display:grid; gap:.75rem; }
+  .links a { text-decoration:none; text-align:center; }
+  .spin { width:3rem; height:3rem; border:5px solid var(--ink); border-right-color:transparent; border-radius:50%; animation:r .8s linear infinite; margin:1rem 0 1.5rem; }
+  @keyframes r { to { transform:rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) {
+    .printing img { animation:none; transform:none; } .pulse, .spin { animation:none; } .flash.go { animation-duration:.01s; }
+  }
+</style>
+</head>
+<body>
+<h1 class="brand">ArcherStudio</h1>
+<div class="error" id="error" role="alert" hidden></div>
+
+<section data-view="join" hidden>
+  <h2>Get in line for the booth</h2>
+  <p class="muted">We’ll hold your spot. Keep this page open and we’ll call your number.</p>
+  <form id="join-form">
+    <label for="f-name">Name</label>
+    <input id="f-name" maxlength="40" autocomplete="name" required />
+    <label for="f-section">Section</label>
+    <input id="f-section" maxlength="40" required />
+    <button class="btn" type="submit" id="join-btn">Get my number</button>
+  </form>
+</section>
+
+<section data-view="wait" hidden>
+  <div class="stub">
+    <div class="muted">Your number</div>
+    <div class="stub__num js-num"></div>
+    <strong id="ahead"></strong>
+  </div>
+  <p id="serving" class="muted" style="margin-top:1.75rem"></p>
+  <p class="muted">Your phone will buzz when it’s your turn.</p>
+</section>
+
+<section data-view="called" hidden>
+  <div class="stub">
+    <div><span class="pulse"></span>You’re up</div>
+    <div class="stub__num js-num"></div>
+  </div>
+  <h2 style="margin-top:1.75rem">Walk to the booth now</h2>
+  <p>The operator will start your session. If you’re not there soon, we’ll move to the next person.</p>
+</section>
+
+<section data-view="pick" hidden>
+  <h2>Pick your print</h2>
+  <div class="choices" id="frame-list"></div>
+  <label>Filter</label>
+  <div class="choices choices--row" id="filter-list"></div>
+  <button class="btn" id="lock-btn" disabled>Use this look</button>
+</section>
+
+<section data-view="shoot" hidden>
+  <h2>Look at the big screen</h2>
+  <p class="muted" id="shot-label">Tap the button to take shot 1 of 4.</p>
+  <div class="counter" id="counter"><span></span><span></span><span></span><span></span></div>
+  <button class="shutter" id="shutter" aria-label="Take photo"></button>
+  <div class="pair">
+    <button class="btn btn--ghost" id="retake">Retake</button>
+    <button class="btn" id="continue">Continue</button>
+  </div>
+</section>
+
+<section data-view="gen" hidden>
+  <div class="spin" role="status" aria-label="Generating"></div>
+  <h2>Developing your strip</h2>
+  <p class="muted">Takes a few seconds.</p>
+</section>
+
+<section data-view="done" hidden>
+  <div class="printer" id="printer">
+    <div class="printer__slot"></div>
+    <div class="printer__paper"><img id="strip" alt="Your photo strip" /></div>
+  </div>
+  <p class="muted" id="upload-note" hidden>Your strip is saved at the booth. It’ll appear here once the booth is back online.</p>
+  <label>Your access code</label>
+  <div class="code" id="code"></div>
+  <p class="muted">Use this code to find your photos later.</p>
+  <div class="links">
+    <a class="btn" id="dl-png" download hidden>Save the strip</a>
+    <a class="btn btn--ghost" id="dl-gif" target="_blank" rel="noopener" hidden>Watch behind the scenes</a>
+    <button class="btn btn--ghost js-again">Get in line again</button>
+  </div>
+</section>
+
+<section data-view="skipped" hidden>
+  <h2>We missed you</h2>
+  <p>We called number <strong class="js-num"></strong> but couldn’t find you, so we moved to the next person.</p>
+  <button class="btn js-again">Get a new number</button>
+</section>
+
+<div class="flash" id="flash"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="js/supabase-config.js"></script>
+<script src="js/queue.js"></script>
+</body>
+</html>
