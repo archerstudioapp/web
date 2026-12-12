@@ -35,12 +35,144 @@
   let shotPreviews = Array(SHOT_COUNT).fill(null), activePhoneShotIndex = null, phoneRetakePendingIndex = null;
   let ticketChannel = null, ticketChannelName = '', ticketChannelReady = false, pendingCommands = [];
   let callAlertTimer = null, callAudioContext = null;
+  let pushRegistration = null, pushSubscription = null, pushBusy = false;
   const pick = { frame: null, filter: 'none' };
 
   const show = (v) => document.querySelectorAll('[data-view]').forEach((el) => { el.hidden = el.dataset.view !== v; });
   const fail = (m) => { $('#error').textContent = m || ''; $('#error').hidden = !m; };
   const buzz = (p) => navigator.vibrate && navigator.vibrate(p);
   const termsDialog = $('#terms-dialog');
+  const pushToggle = $('#push-toggle');
+  const pushStatus = $('#push-status');
+
+  function pushEndpoint() {
+    return new URL('/functions/v1/queue-push', cfg.url).toString();
+  }
+
+  async function callPushService(payload) {
+    const response = await fetch(pushEndpoint(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey
+      },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(result?.error || `Push service returned HTTP ${response.status}.`);
+    }
+    return result;
+  }
+
+  function updatePushControls(message) {
+    const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    pushToggle.hidden = !supported || !me;
+    pushToggle.disabled = !supported || !me || pushBusy;
+    if (!supported) {
+      pushStatus.textContent = 'Push notifications are not supported by this browser.';
+      return;
+    }
+    if (Notification.permission === 'denied') {
+      pushStatus.textContent = 'Notifications are blocked in this browser’s site settings.';
+      pushToggle.hidden = true;
+      return;
+    }
+    if (pushSubscription) {
+      const label = '<i class="ri-notification-off-line" aria-hidden="true"></i>Turn off call notifications';
+      if (pushToggle.innerHTML !== label) pushToggle.innerHTML = label;
+      pushStatus.textContent = message || 'Call notifications are enabled on this device.';
+    } else {
+      const label = '<i class="ri-notification-3-line" aria-hidden="true"></i>Enable call notifications';
+      if (pushToggle.innerHTML !== label) pushToggle.innerHTML = label;
+      pushStatus.textContent = message || 'Get a notification when the booth calls your number, even if you leave this page.';
+    }
+  }
+
+  async function initializePushState() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      updatePushControls();
+      return;
+    }
+    try {
+      pushRegistration = await navigator.serviceWorker.getRegistration('./');
+      pushSubscription = pushRegistration
+        ? await pushRegistration.pushManager.getSubscription()
+        : null;
+      updatePushControls();
+    } catch (error) {
+      console.error('Could not restore queue push notifications:', error);
+      updatePushControls('Could not check notification status. Try again.');
+    }
+  }
+
+  function decodeVapidKey(value) {
+    const padding = '='.repeat((4 - value.length % 4) % 4);
+    const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+    return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+  }
+
+  async function togglePushNotifications() {
+    if (!me || pushBusy) return;
+    pushBusy = true;
+    pushToggle.disabled = true;
+    try {
+      if (pushSubscription) {
+        await callPushService({
+          action: 'unsubscribe',
+          booth,
+          id: me.id,
+          token: me.token,
+          endpoint: pushSubscription.endpoint
+        });
+        await pushSubscription.unsubscribe();
+        pushSubscription = null;
+        updatePushControls('Call notifications are off on this device.');
+        return;
+      }
+
+      const permission = Notification.permission === 'default'
+        ? await Notification.requestPermission()
+        : Notification.permission;
+      if (permission !== 'granted') {
+        updatePushControls('Allow notifications in your browser to get a call alert.');
+        return;
+      }
+
+      pushRegistration = await navigator.serviceWorker.register('./service-worker.js');
+      pushRegistration = await navigator.serviceWorker.ready;
+      const { publicKey } = await callPushService({ action: 'public-key' });
+      if (!publicKey) throw new Error('Push notifications are not configured yet.');
+      const subscription = await pushRegistration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodeVapidKey(publicKey)
+      });
+      try {
+        await callPushService({
+          action: 'subscribe',
+          booth,
+          id: me.id,
+          token: me.token,
+          subscription: subscription.toJSON()
+        });
+      } catch (error) {
+        await subscription.unsubscribe();
+        throw error;
+      }
+      pushSubscription = subscription;
+      updatePushControls('Notifications enabled. You can leave this page open or close it.');
+    } catch (error) {
+      console.error('Could not update queue push notifications:', error);
+      fail(`Could not enable call notifications: ${error.message}`);
+      updatePushControls('Could not enable notifications. Please try again.');
+    } finally {
+      const statusMessage = pushStatus.textContent;
+      pushBusy = false;
+      updatePushControls(statusMessage);
+    }
+  }
+
+  pushToggle.addEventListener('click', togglePushNotifications);
 
   const channel = sb.channel(`booth:${booth}`)
     .on('broadcast', { event: 'ping' }, () => refresh())
@@ -133,6 +265,7 @@
 
   function render() {
     const s = state;
+    updatePushControls();
     const changed = s.status !== lastStatus;
     lastStatus = s.status;
     if (changed && s.status === 'in_session') {
@@ -257,6 +390,7 @@
     if (error || !data?.[0]) return fail('Couldn’t get a number. Try again in a moment.');
     me = { id: data[0].id, token: data[0].token };
     localStorage.setItem(KEY, JSON.stringify(me));
+    updatePushControls();
     send('joined', {});
     refresh();
   });
@@ -265,9 +399,21 @@
   document.addEventListener('pointerdown', unlockCallAudio, { once: true });
 
   function forget() {
+    if (pushSubscription && me) {
+      callPushService({
+        action: 'unsubscribe',
+        booth,
+        id: me.id,
+        token: me.token,
+        endpoint: pushSubscription.endpoint
+      }).catch((error) => console.error('Could not remove the old queue push subscription:', error));
+      pushSubscription.unsubscribe().catch((error) => console.error('Could not unsubscribe this device from push notifications:', error));
+      pushSubscription = null;
+    }
     closeTicketChannel();
     localStorage.removeItem(KEY);
     me = null; state = null; lastStatus = null; started = false; shots = 0; uploadFailure = null; uploadWaiting = false;
+    updatePushControls();
     shotPreviews = Array(SHOT_COUNT).fill(null);
     phoneRetakePendingIndex = null;
     renderShotPreviews(shotPreviews);
@@ -473,6 +619,7 @@
   });
 
   refresh();
+  initializePushState();
   setInterval(() => { if (!state || state.status !== 'done' || !state.png_url) refresh(); }, 4000);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {

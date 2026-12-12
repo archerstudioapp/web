@@ -71,6 +71,47 @@
     voiceTimeout = setTimeout(speak, 500);
   }
 
+  async function notifyCustomerCalled(entry) {
+    const response = await fetch(new URL('/functions/v1/queue-push', cfg.url), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey
+      },
+      body: JSON.stringify({
+        action: 'notify-called',
+        booth,
+        pin,
+        id: entry.id
+      })
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(result?.error || `Push service returned HTTP ${response.status}.`);
+    }
+    if (result?.sent > 0) console.info(`[queue] Sent ${result.sent} push call notification(s).`);
+  }
+
+  async function cleanupCustomerPush(entry) {
+    const response = await fetch(new URL('/functions/v1/queue-push', cfg.url), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey
+      },
+      body: JSON.stringify({
+        action: 'cleanup-ticket',
+        booth,
+        pin,
+        id: entry.id
+      })
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(result?.error || `Push service returned HTTP ${response.status}.`);
+    }
+  }
+
   // ---- Phone action → Control Panel button. Adjust here if your flow differs. ----
   const ACTIONS = {
     preview({ index }) {
@@ -219,7 +260,11 @@
   }
   async function skip() {
     const c = current();
-    if (c?.status === 'called') { await patch(c.id, { status: 'skipped' }); await load(); }
+    if (c?.status === 'called') {
+      await patch(c.id, { status: 'skipped' });
+      cleanupCustomerPush(c).catch((error) => console.error('Could not clear skipped-ticket push settings:', error));
+      await load();
+    }
   }
   async function start() {
     const c = current();
@@ -321,11 +366,13 @@
       png_url: viewerUrl,
       gif_url: viewerUrl
     });
+    cleanupCustomerPush(active).catch((error) => console.error('Could not clear completed-ticket push settings:', error));
     active.uploadState = 'success';
     active.completed = true;
     showResult(active.result, appsScriptUrl, viewerUrl);
     draw();
 
+    cleanupCustomerPush(active).catch((error) => console.error('Could not clear failed-ticket push settings:', error));
     scheduleReset(active);
   }
 
@@ -411,6 +458,10 @@
     if (c?.status === 'called' && c.id !== lastAnnouncedCallId) {
       lastAnnouncedCallId = c.id;
       announceCalledTicket(c.ticket);
+      notifyCustomerCalled(c).catch((error) => {
+        console.error('Could not send queue push notification:', error);
+        toast('Push call notification could not be sent. The on-page call alert is still active.');
+      });
     }
     $('#qd-count').textContent = `${waiting.length} waiting`;
     const label = { called: 'Called — waiting at booth?', in_session: 'In session', generating: 'Generating' };

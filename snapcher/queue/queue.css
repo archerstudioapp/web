@@ -43,6 +43,10 @@ input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgb
 .queue-status-card p { margin:0; font-weight:700; font-size:.95rem; }
 .queue-status-card .queue-hint { margin-top:2px; color:var(--mute); font-size:.8125rem; font-weight:400; }
 .queue-status-icon { display:grid; flex:none; width:40px; height:40px; place-items:center; border-radius:50%; background:var(--accent-soft); color:var(--accent); font-weight:800; }
+.push-opt-in { margin-top:18px; }
+.push-opt-in .btn { min-height:46px; }
+.push-opt-in .form-note { text-align:left; }
+.push-opt-in .btn[hidden] { display:none; }
 
 .called-banner { position:relative; isolation:isolate; overflow:hidden; padding:clamp(32px,10vw,52px) 18px; border:1px solid var(--accent); border-radius:var(--r-sm); background:var(--accent); color:var(--paper); text-align:center; }
 .called-banner__eyebrow { font-size:.9rem; font-weight:700; color:#d5deeb; }

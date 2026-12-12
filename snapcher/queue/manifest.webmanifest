@@ -1,0 +1,9 @@
+{
+  "name": "ArcherStudio Queue",
+  "short_name": "ArcherStudio",
+  "start_url": "./queue.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff"
+}
