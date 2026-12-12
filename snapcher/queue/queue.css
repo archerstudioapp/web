@@ -36,6 +36,23 @@ input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgb
 .terms-dialog__content a { color:var(--accent); overflow-wrap:anywhere; }
 .terms-dialog__content .terms-updated { margin-bottom:8px; font-size:.75rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
 .terms-dialog__content .btn { margin-top:8px; }
+.customer-pos-card { max-width:560px; margin:0 auto 28px; padding:18px var(--pad); border-top:1px solid var(--line); }
+.customer-pos-card h2 { margin:0 0 8px; font-size:1.55rem; }
+.customer-pos-card p { margin:0 0 10px; }
+.pos-customer-controls { display:grid; gap:7px; margin:14px 0; }
+.pos-customer-controls label { margin:4px 0 0; font-size:.82rem; }
+.pos-customer-controls input { min-height:46px; margin:0; }
+.pos-customer-controls button { min-height:46px; margin-top:4px; }
+.pos-customer-error { padding:10px; border:1px solid var(--signal); border-radius:var(--r-sm); color:var(--ink); font-size:.85rem; }
+.pos-customer-totals { display:grid; gap:6px; margin:12px 0; padding:12px; border:1px solid var(--line); border-radius:var(--r-sm); }
+.pos-customer-totals > div { display:flex; justify-content:space-between; gap:12px; font-size:.9rem; }
+.pos-customer-totals dt { color:var(--mute); }
+.pos-customer-totals dd { margin:0; font-weight:700; text-align:right; }
+.pos-customer-totals__due { padding-top:8px; border-top:1px solid var(--line); font-size:1.05rem !important; }
+.pos-customer-receipt { margin-top:14px; padding:14px; border:1px solid var(--accent); border-radius:var(--r-sm); background:var(--accent-soft); }
+.pos-customer-receipt h3 { margin:0 0 10px; font-size:1.05rem; }
+.pos-customer-receipt p { margin:0 0 6px; font-size:.85rem; overflow-wrap:anywhere; }
+.pos-receipt-note { margin-top:10px !important; color:var(--mute); font-size:.75rem !important; }
 
 /* ticket: the memorable object */
 .stub { position:relative; overflow:hidden; margin:0 0 14px; border:1px solid var(--line); border-radius:var(--r-sm); background:#f7f8fa; }

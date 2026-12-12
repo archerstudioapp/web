@@ -42,6 +42,7 @@
     </div>
     <button class="btn" type="submit" id="join-btn"><i class="ri-user-add-line" aria-hidden="true"></i>Join the line</button>
     <p class="form-note">Keep this page open. Your place is saved on this device.</p>
+    <p class="form-note">Standard session: PHP 75. Extra physical prints: PHP 38 each. Payment is confirmed at the booth before frame selection.</p>
   </form>
 </section>
 
@@ -130,6 +131,36 @@
 
 </main>
 
+<section class="customer-pos-card" id="customer-pos-card" hidden aria-labelledby="customer-pos-title" aria-live="polite">
+  <h2 id="customer-pos-title">Order and payment</h2>
+  <p id="pos-customer-status" class="muted">Loading your order…</p>
+  <div class="pos-customer-controls">
+    <label for="pos-extra-prints">Extra physical prints (PHP 38 each)</label>
+    <input id="pos-extra-prints" type="number" min="0" max="10" step="1" value="0" inputmode="numeric" />
+    <label for="pos-coupon-code">Coupon code (optional)</label>
+    <input id="pos-coupon-code" type="text" maxlength="32" autocomplete="off" />
+    <button class="btn btn--ghost" id="pos-update-order" type="button">Update order</button>
+  </div>
+  <p id="pos-customer-error" class="pos-customer-error" role="status" hidden></p>
+  <dl class="pos-customer-totals">
+    <div><dt>Session</dt><dd>PHP 75.00</dd></div>
+    <div><dt>Extra prints</dt><dd id="pos-customer-extra-print-total">0 × PHP 38.00</dd></div>
+    <div><dt>Subtotal</dt><dd id="pos-customer-subtotal">—</dd></div>
+    <div><dt>Coupon</dt><dd id="pos-customer-discount">—</dd></div>
+    <div class="pos-customer-totals__due"><dt>Total</dt><dd id="pos-customer-total">—</dd></div>
+  </dl>
+  <div id="pos-customer-receipt" class="pos-customer-receipt" hidden>
+    <h3>Payment confirmation</h3>
+    <p><strong>Receipt:</strong> <span id="pos-customer-receipt-no"></span></p>
+    <p><strong>Paid by:</strong> <span id="pos-customer-method"></span></p>
+    <p id="pos-customer-tender-row" hidden><strong>Cash received:</strong> <span id="pos-customer-tender"></span></p>
+    <p id="pos-customer-change-row" hidden><strong>Change:</strong> <span id="pos-customer-change"></span></p>
+    <p id="pos-customer-reference-row" hidden><strong>GCash reference:</strong> <span id="pos-customer-reference"></span></p>
+    <p><strong>Paid at:</strong> <time id="pos-customer-paid-at"></time></p>
+    <p class="pos-receipt-note">Payment confirmation only; not a BIR Sales Invoice.</p>
+  </div>
+</section>
+
 <dialog class="terms-dialog" id="terms-dialog" aria-labelledby="terms-title">
   <div class="terms-dialog__content">
     <p class="terms-updated">ArcherStudio Photobooth | Effective December 12, 2026</p>
@@ -140,8 +171,9 @@
     <p>ArcherStudio is operated by Mark Espora in Taytay, Rizal, Philippines. For service questions, privacy requests, complaints, or deletion requests, contact <a href="mailto:archerstudio.me@gmail.com">archerstudio.me@gmail.com</a> or call <a href="tel:+639700337672">0970 033 7672</a>.</p>
 
     <h3>2. What the service includes</h3>
-    <p>The event photobooth service includes a digital queue, a booth photo session, a print-ready photo strip (PNG), an animated photocard (GIF), and, where offered at the event, one physical photo strip. A standard session captures up to six shots; the participant chooses a frame and filter and selects the final images used in the strip. The booth attendant can explain the event's available options before the session.</p>
-    <p>The standard session fee is PHP 75. Any different event price, extra print, or add-on must be clearly disclosed by the person collecting payment before you commit. This queue website does not collect online payment. Keep any payment receipt issued at the event.</p>
+    <p>The event photobooth service includes a digital queue, a booth photo session, a print-ready photo strip (PNG), an animated photocard (GIF), and one standard physical photo strip. A standard session captures up to six shots; the participant chooses a frame and filter and selects the final images used in the strip. The standard session fee is PHP 75 and includes the digital PNG/GIF and one standard print. Each additional physical print is PHP 38. Any different event price or add-on must be clearly disclosed by the person collecting payment before you commit.</p>
+    <p>The queue page does not collect online payment. Pay the cashier at the booth by cash or GCash. GCash is manually verified by the cashier before it is marked paid. You may enter one fixed-amount or percentage coupon per ticket; coupons do not stack and may have expiry dates or redemption limits. The final amount is shown before payment. Keep your payment confirmation on the queue page or take a screenshot.</p>
+    <p>Frame selection begins only after the cashier records the payment as received, or confirms a fully discounted coupon. Physical prints are typically available one day after the photo session. This is an estimate, not a guaranteed delivery time. Confirm the collection time and location with the booth attendant. Digital files are shown through a photo page and access code when processing and upload have completed.</p>
     <p>Physical prints are typically available one day after the photo session. This is an estimate, not a guaranteed delivery time. Confirm the collection time and location with the booth attendant. Digital files are shown through a photo page and access code when processing and upload have completed.</p>
 
     <h3>3. Queue rules and calling your turn</h3>
@@ -153,7 +185,7 @@
     </ul>
 
     <h3>4. Payment, cancellation, and remedies</h3>
-    <p>Payment, if applicable, is collected at the event by ArcherStudio or the event organizer, not through this queue page. Before payment, ask what the quoted fee includes and who is responsible for a refund. An organizer may provide event-specific rules, but those rules must be disclosed before payment and do not remove rights that cannot be waived under Philippine law.</p>
+    <p>Payment is collected at the event by ArcherStudio or the event organizer, not through this queue page. The cashier records cash received or a GCash reference after checking the transfer. Before payment, ask what the quoted fee includes and who is responsible for a refund. An organizer may provide event-specific rules, but those rules must be disclosed before payment and do not remove rights that cannot be waived under Philippine law.</p>
     <p>If ArcherStudio's equipment or service failure prevents delivery of a paid item, contact the attendant. Depending on what can reasonably be provided, you may choose a replacement/reprint, a rescheduled session, or a refund for the undelivered part of the service. If no part of the paid session was delivered, request a full refund from the party that collected payment. A physical-print delay should be raised with the attendant so a replacement or refund for that print can be arranged. A change of mind after the agreed service has been delivered does not by itself create a refund, subject always to mandatory consumer rights and remedies.</p>
     <p>If an event is cancelled or interrupted, the party that collected payment must explain the available rescheduling or refund options. Nothing here limits remedies available under the Consumer Act of the Philippines (Republic Act No. 7394) or other applicable law.</p>
 
@@ -176,13 +208,14 @@
       <li>Your name and section/group, queue number, ticket identifier and security token, and queue status, to place you in line and let the booth identify and serve you.</li>
       <li>Photos, short clips used to create the animated GIF, selected frame/filter, and the resulting PNG/GIF and physical print, to create and deliver your session.</li>
       <li>Your photo access code and information linking that code to the session, so you can retrieve the outputs.</li>
+      <li>Your order total, extra-print quantity, coupon used, payment method, payment confirmation number, cash/change amounts where applicable, and payment time, to calculate the charge, prevent duplicate payments, and show your in-page payment confirmation.</li>
       <li>If you choose push notifications: your browser's push endpoint and subscription keys, linked to the active ticket, to send a call alert. The browser also stores the ticket information on your device so you can return to the queue.</li>
       <li>Basic technical information processed by the hosting, database, network, and notification services that make the page work, such as requests and error/security logs.</li>
     </ul>
     <p>The queue page does not ask for your home address, email address, or phone number to join the line. Do not put sensitive or unrelated information in the name or section fields.</p>
 
     <h3>9. Why and how information is used</h3>
-    <p>Information is used to manage the queue, call the correct participant, operate and troubleshoot the booth, create and provide the requested photos/print, send a push alert if you opt in, prevent misuse, resolve complaints, and comply with legal obligations. Information is not sold. It is not used for direct marketing or public photo promotion without separate permission.</p>
+    <p>Information is used to manage the queue, call the correct participant, operate and troubleshoot the booth, create and provide the requested photos/print, calculate and record payments and coupon redemptions, show the payment confirmation, send a push alert if you opt in, prevent misuse, resolve complaints, and comply with legal obligations. Information is not sold. It is not used for direct marketing or public photo promotion without separate permission.</p>
     <p>Queue information is visible to the booth attendant and may appear on the booth display when a participant is being called. The final images are made available through the photo access code. Use a name that you are comfortable having used to call you at the event.</p>
 
     <h3>10. Service providers and disclosures</h3>

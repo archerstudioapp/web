@@ -11,6 +11,7 @@
   if (!cfg || !window.supabase) return console.warn('[queue] Supabase not configured');
   const sb = supabase.createClient(cfg.url, cfg.anonKey);
   const booth = cfg.boothId;
+  const POS_URL = new URL('/functions/v1/queue-pos', cfg.url).toString();
   const SHOT_COUNT = 6;
   const RESET_AFTER_MS = 10000; // how long the result stays on the booth before auto-reset
   const $ = (s) => document.querySelector(s);
@@ -22,6 +23,11 @@
   let ticketChannel = null;
   let latestUploadStatus = null;
   let lastAnnouncedCallId = null;
+  let posOrder = null;
+  let posError = '';
+  let posBusy = false;
+  let couponsLoaded = false;
+  let coupons = [];
 
   function chooseAnnouncementVoice(voices) {
     const englishVoices = voices.filter((voice) => /^en([_-]|$)/i.test(voice.lang));
@@ -89,7 +95,13 @@
     if (!response.ok) {
       throw new Error(result?.error || `Push service returned HTTP ${response.status}.`);
     }
-    if (result?.sent > 0) console.info(`[queue] Sent ${result.sent} push call notification(s).`);
+    if (result?.sent > 0) {
+      console.info(`[queue] Sent ${result.sent} push call notification(s).`);
+      toast(`Push notification sent to ${result.sent} phone${result.sent === 1 ? '' : 's'}.`);
+    } else {
+      console.warn('[queue] No push subscription was found for this ticket.');
+      toast('No active phone notification is registered for this ticket. Ask the customer to enable notifications.');
+    }
   }
 
   async function cleanupCustomerPush(entry) {
@@ -245,9 +257,51 @@
   }
   async function patch(id, p) { await op('op_update', { p_id: id, p_patch: p }); ping(); }
 
+  async function posRequest(payload) {
+    const response = await fetch(POS_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey
+      },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(result?.error || `POS service returned HTTP ${response.status}.`);
+    }
+    return result;
+  }
+
+  const formatPHP = (cents) => `PHP ${((Number(cents) || 0) / 100).toFixed(2)}`;
+
   async function load() {
     try { entries = (await op('op_list')) || []; setOnline(true); }
-    catch (e) { if (e.message !== 'no pin') setOnline(false); }
+    catch (e) {
+      if (e.message !== 'no pin') setOnline(false);
+      posOrder = null;
+      posError = e.message === 'no pin' ? '' : 'Queue data is unavailable.';
+    }
+    const called = current();
+    if (pin && called?.status === 'called') {
+      try {
+        const result = await posRequest({
+          action: 'cashier-order',
+          booth,
+          pin,
+          id: called.id
+        });
+        posOrder = result.order;
+        posError = '';
+      } catch (error) {
+        posOrder = null;
+        posError = error.message;
+      }
+    } else {
+      posOrder = null;
+      posError = '';
+    }
+    if (pin && !couponsLoaded) await loadCoupons();
     draw();
     tick();
   }
@@ -270,6 +324,25 @@
     const c = current();
     if (!c || c.status !== 'called') return;
     if (isBusy()) return toast('Finish the current session first.');
+    try {
+      const result = await posRequest({
+        action: 'cashier-order',
+        booth,
+        pin,
+        id: c.id
+      });
+      posOrder = result.order;
+      posError = '';
+    } catch (error) {
+      posOrder = null;
+      posError = error.message;
+      draw();
+      return toast(`Could not verify payment: ${error.message}`);
+    }
+    if (posOrder?.paymentStatus !== 'paid') {
+      draw();
+      return toast('Payment must be recorded before frame selection.');
+    }
     const queueNumber = formatTicket(c.ticket);
     if (!queueNumber) return toast(`Queue number ${c.ticket} is outside the supported range (0001–9999).`);
     active = { ...c, queueNumber, code: null, previewShots: Array(SHOT_COUNT).fill(null) };
@@ -281,12 +354,14 @@
     $('#input-name').value = c.name;
     $('#input-section').value = c.section;
     $('#intake-form').dataset.queueNumber = queueNumber;
+    $('#intake-form').dataset.queuePaymentApproved = 'true';
     $('#intake-form').requestSubmit();
     try {
       await waitFor(() => $('#screen-frames')?.classList.contains('is-active') && frameCards().length);
     } catch {
       active = null;
       disconnectTicketChannel();
+      delete $('#intake-form').dataset.queuePaymentApproved;
       return toast('The panel didn’t reach frame selection. Is the display connected?');
     }
     await patch(c.id, { status: 'in_session', frames: frameCards().map(cardName) });
@@ -473,6 +548,7 @@
     dock.querySelector('[data-a=call]').disabled = !!c || !waiting.length;
     dock.querySelector('[data-a=skip]').disabled = c?.status !== 'called';
     dock.querySelector('[data-a=start]').disabled = c?.status !== 'called' || isBusy();
+    renderPos();
     $('#qd-status').textContent = [
       online ? 'Queue ready' : 'Queue paused. Trying to reconnect',
       active?.uploadState === 'uploading' ? 'Saving photos…' : '',
@@ -497,6 +573,219 @@
     stack.appendChild(t);
     setTimeout(() => t.remove(), 4000);
   }
+
+  let posEditingTicketId = null;
+  function renderPos() {
+    const c = current();
+    const order = posOrder;
+    const paid = order?.paymentStatus === 'paid';
+    const isCalled = c?.status === 'called';
+    const total = Number(order?.totalCents) || 0;
+    const method = $('#pos-method');
+    const cashInput = $('#pos-cash-received');
+    const gcashInput = $('#pos-gcash-reference');
+    const markButton = $('#pos-mark-paid');
+    const startButton = dock.querySelector('[data-a=start]');
+
+    if (c?.id !== posEditingTicketId) {
+      posEditingTicketId = c?.id || null;
+      cashInput.value = '';
+      gcashInput.value = '';
+    }
+
+    if (!paid) {
+      method.value = total === 0 && order ? 'coupon' : method.value === 'coupon' ? 'cash' : method.value;
+    } else {
+      method.value = order.paymentMethod;
+    }
+    method.disabled = !isCalled || !order || paid || posBusy || total === 0;
+    $('#pos-cash-row').hidden = method.value !== 'cash' || total === 0;
+    $('#pos-gcash-row').hidden = method.value !== 'gcash' || total === 0;
+    cashInput.disabled = method.disabled || method.value !== 'cash';
+    gcashInput.disabled = method.disabled || method.value !== 'gcash';
+
+    if (order) {
+      $('#pos-extra-print-total').textContent =
+        `${order.extraPrints} × PHP 38.00 = ${formatPHP(order.extraPrints * 3800)}`;
+      $('#pos-subtotal').textContent = formatPHP(order.subtotalCents);
+      $('#pos-discount').textContent = order.couponCode
+        ? `${order.couponCode} · -${formatPHP(order.discountCents)}`
+        : 'None';
+      $('#pos-total').textContent = formatPHP(order.totalCents);
+    } else {
+      $('#pos-extra-print-total').textContent = '0 × PHP 38.00';
+      $('#pos-subtotal').textContent = '—';
+      $('#pos-discount').textContent = '—';
+      $('#pos-total').textContent = '—';
+    }
+
+    let cashReceived = Number(cashInput.value);
+    const cashValid = Number.isFinite(cashReceived) && cashInput.value !== ''
+      && Math.round(cashReceived * 100) >= total;
+    if (method.value === 'cash' && cashInput.value !== '') {
+      const change = Math.round(cashReceived * 100) - total;
+      $('#pos-change').textContent = change >= 0
+        ? `Change: ${formatPHP(change)}`
+        : `Short by ${formatPHP(Math.abs(change))}`;
+    } else {
+      $('#pos-change').textContent = 'Change: —';
+    }
+
+    if (!c) $('#pos-status').textContent = 'Call a ticket to open checkout.';
+    else if (c.status !== 'called') $('#pos-status').textContent = `Ticket #${formatTicket(c.ticket)} is already in session.`;
+    else if (posError) $('#pos-status').textContent = `POS unavailable: ${posError}`;
+    else if (paid) $('#pos-status').textContent = `Paid · receipt ${order.receiptNo}. Start is unlocked.`;
+    else if (order) $('#pos-status').textContent = `Collect ${formatPHP(total)} for ticket #${formatTicket(c.ticket)} before starting.`;
+    else $('#pos-status').textContent = 'Loading the ticket order…';
+
+    markButton.disabled = !isCalled || !order || paid || posBusy
+      || (total > 0 && method.value === 'cash' && !cashValid)
+      || (total > 0 && method.value === 'gcash' && !gcashInput.value.trim())
+      || (total === 0 && method.value !== 'coupon');
+    markButton.textContent = paid ? 'Payment confirmed' : total === 0
+      ? 'Confirm coupon payment'
+      : 'Confirm payment received';
+    startButton.disabled = !isCalled || isBusy() || !paid;
+  }
+
+  function renderCoupons() {
+    const list = $('#pos-coupon-list');
+    list.replaceChildren();
+    coupons.forEach((coupon) => {
+      const item = document.createElement('li');
+      const details = document.createElement('span');
+      const value = coupon.discount_type === 'percent'
+        ? `${coupon.discount_value}% off`
+        : `${formatPHP(coupon.discount_value)} off`;
+      const limit = coupon.max_redemptions === null
+        ? `${coupon.redemption_count} used`
+        : `${coupon.redemption_count}/${coupon.max_redemptions} used`;
+      const expiry = coupon.expires_at
+        ? ` · expires ${new Date(coupon.expires_at).toLocaleDateString()}`
+        : '';
+      details.textContent = `${coupon.code} · ${value} · ${limit}${expiry}`;
+      item.appendChild(details);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = coupon.active ? 'Disable' : 'Disabled';
+      button.disabled = !coupon.active;
+      button.addEventListener('click', () => disableCoupon(coupon.code, button));
+      item.appendChild(button);
+      list.appendChild(item);
+    });
+    if (!coupons.length) {
+      const item = document.createElement('li');
+      item.textContent = 'No coupons created.';
+      list.appendChild(item);
+    }
+  }
+
+  async function loadCoupons() {
+    try {
+      const result = await posRequest({ action: 'list-coupons', booth, pin });
+      coupons = result.coupons || [];
+      couponsLoaded = true;
+      $('#pos-coupon-status').textContent = '';
+      renderCoupons();
+    } catch (error) {
+      couponsLoaded = true;
+      $('#pos-coupon-status').textContent = `Coupon manager unavailable: ${error.message}`;
+      console.error('Could not load POS coupons:', error);
+    }
+  }
+
+  async function markPaid() {
+    const c = current();
+    if (!c || c.status !== 'called' || !posOrder || posOrder.paymentStatus === 'paid' || posBusy) return;
+    const total = Number(posOrder.totalCents) || 0;
+    const method = total === 0 ? 'coupon' : $('#pos-method').value;
+    posBusy = true;
+    renderPos();
+    try {
+      const result = await posRequest({
+        action: 'mark-paid',
+        booth,
+        pin,
+        id: c.id,
+        method,
+        reference: method === 'gcash' ? $('#pos-gcash-reference').value.trim() : null,
+        cashReceived: method === 'cash' ? $('#pos-cash-received').value : null
+      });
+      posOrder = result.order;
+      posError = '';
+      toast(`Payment recorded. Receipt ${posOrder.receiptNo}.`);
+      ping();
+      await load();
+    } catch (error) {
+      posError = error.message;
+      console.error('Could not record POS payment:', error);
+      toast(`Payment was not recorded: ${error.message}`);
+    } finally {
+      posBusy = false;
+      draw();
+    }
+  }
+
+  async function createCoupon(event) {
+    event.preventDefault();
+    const type = $('#pos-coupon-type').value;
+    const expiryValue = $('#pos-coupon-expiry').value;
+    const limitValue = $('#pos-coupon-limit').value;
+    const button = event.currentTarget.querySelector('button[type=submit]');
+    button.disabled = true;
+    $('#pos-coupon-status').textContent = 'Creating coupon…';
+    try {
+      await posRequest({
+        action: 'create-coupon',
+        booth,
+        pin,
+        code: $('#pos-coupon-code').value.trim(),
+        discountType: type,
+        discountValue: $('#pos-coupon-value').value,
+        maxRedemptions: limitValue || null,
+        expiresAt: expiryValue ? new Date(expiryValue).toISOString() : null
+      });
+      $('#pos-coupon-status').textContent = 'Coupon created.';
+      $('#pos-coupon-form').reset();
+      syncCouponValueInput();
+      couponsLoaded = false;
+      await loadCoupons();
+    } catch (error) {
+      $('#pos-coupon-status').textContent = error.message;
+      console.error('Could not create POS coupon:', error);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function disableCoupon(code, button) {
+    button.disabled = true;
+    try {
+      await posRequest({ action: 'disable-coupon', booth, pin, code });
+      couponsLoaded = false;
+      await loadCoupons();
+    } catch (error) {
+      button.disabled = false;
+      $('#pos-coupon-status').textContent = error.message;
+      console.error('Could not disable POS coupon:', error);
+    }
+  }
+
+  function syncCouponValueInput() {
+    const percent = $('#pos-coupon-type').value === 'percent';
+    const input = $('#pos-coupon-value');
+    input.max = percent ? '100' : '100000';
+    input.step = percent ? '1' : '0.01';
+    input.placeholder = percent ? '1 to 100' : 'PHP amount';
+  }
+
+  $('#pos-method').addEventListener('change', renderPos);
+  $('#pos-cash-received').addEventListener('input', renderPos);
+  $('#pos-gcash-reference').addEventListener('input', renderPos);
+  $('#pos-mark-paid').addEventListener('click', markPaid);
+  $('#pos-coupon-form').addEventListener('submit', createCoupon);
+  $('#pos-coupon-type').addEventListener('change', syncCouponValueInput);
+  syncCouponValueInput();
 
   function askPin() {
     const v = prompt('Queue operator PIN (set in Supabase schema.sql):');

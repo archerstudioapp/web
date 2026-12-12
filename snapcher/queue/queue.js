@@ -8,6 +8,7 @@
   const sb = supabase.createClient(cfg.url, cfg.anonKey);
   const booth = new URLSearchParams(location.search).get('booth') || cfg.boothId;
   const KEY = `archer-ticket-${booth}`;
+  const POS_URL = new URL('/functions/v1/queue-pos', cfg.url).toString();
   const SHOT_COUNT = 6;
   const FILTERS = [
     ['none', 'Original'],
@@ -36,6 +37,7 @@
   let ticketChannel = null, ticketChannelName = '', ticketChannelReady = false, pendingCommands = [];
   let callAlertTimer = null, callAudioContext = null;
   let pushRegistration = null, pushSubscription = null, pushBusy = false;
+  let posOrder = null, posLoadError = '', posEditError = '', posBusy = false;
   const pick = { frame: null, filter: 'none' };
 
   const show = (v) => document.querySelectorAll('[data-view]').forEach((el) => { el.hidden = el.dataset.view !== v; });
@@ -64,6 +66,150 @@
     }
     return result;
   }
+
+  async function callPosService(payload) {
+    const response = await fetch(POS_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey
+      },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(result?.error || `POS service returned HTTP ${response.status}.`);
+    }
+    return result;
+  }
+
+  const formatPHP = (cents) => `PHP ${((Number(cents) || 0) / 100).toFixed(2)}`;
+
+  function renderPaymentPanel() {
+    const panel = $('#customer-pos-card');
+    if (!panel) return;
+    panel.hidden = !me;
+    if (!me) return;
+
+    const status = $('#pos-customer-status');
+    const error = $('#pos-customer-error');
+    const extraPrints = $('#pos-extra-prints');
+    const couponCode = $('#pos-coupon-code');
+    const updateButton = $('#pos-update-order');
+    const receipt = $('#pos-customer-receipt');
+    const editable = posOrder?.paymentStatus === 'unpaid'
+      && ['waiting', 'called'].includes(state?.status)
+      && !posBusy;
+
+    extraPrints.disabled = !editable;
+    couponCode.disabled = !editable;
+    updateButton.disabled = !editable;
+    if (document.activeElement !== extraPrints && posOrder) {
+      extraPrints.value = String(posOrder.extraPrints ?? 0);
+    }
+    if (document.activeElement !== couponCode && posOrder) {
+      couponCode.value = posOrder.couponCode || '';
+    }
+
+    error.textContent = posEditError || posLoadError;
+    error.hidden = !posEditError && !posLoadError;
+
+    if (!posOrder) {
+      status.textContent = posLoadError
+        ? 'The payment service is not ready. Please ask the booth attendant for help.'
+        : 'Loading your order…';
+      $('#pos-customer-subtotal').textContent = '—';
+      $('#pos-customer-discount').textContent = '—';
+      $('#pos-customer-total').textContent = '—';
+      receipt.hidden = true;
+      return;
+    }
+
+    $('#pos-customer-subtotal').textContent = formatPHP(posOrder.subtotalCents);
+    $('#pos-customer-extra-print-total').textContent =
+      `${posOrder.extraPrints} × PHP 38.00 = ${formatPHP(posOrder.extraPrints * 3800)}`;
+    $('#pos-customer-discount').textContent = posOrder.couponCode
+      ? `${posOrder.couponCode} · -${formatPHP(posOrder.discountCents)}`
+      : 'None';
+    $('#pos-customer-total').textContent = formatPHP(posOrder.totalCents);
+    if (posOrder.paymentStatus === 'paid') {
+      status.textContent = 'Payment received. Your receipt is below.';
+      receipt.hidden = false;
+      $('#pos-customer-receipt-no').textContent = posOrder.receiptNo || '—';
+      $('#pos-customer-method').textContent = ({
+        cash: 'Cash',
+        gcash: 'GCash',
+        coupon: 'Coupon (fully discounted)'
+      })[posOrder.paymentMethod] || '—';
+      const cashPaid = posOrder.paymentMethod === 'cash';
+      $('#pos-customer-tender-row').hidden = !cashPaid;
+      $('#pos-customer-change-row').hidden = !cashPaid;
+      $('#pos-customer-tender').textContent = formatPHP(posOrder.cashTenderedCents);
+      $('#pos-customer-change').textContent = formatPHP(posOrder.changeCents);
+      const hasReference = posOrder.paymentMethod === 'gcash' && posOrder.paymentReference;
+      $('#pos-customer-reference-row').hidden = !hasReference;
+      $('#pos-customer-reference').textContent = hasReference ? posOrder.paymentReference : '';
+      const paidAt = $('#pos-customer-paid-at');
+      paidAt.dateTime = posOrder.paidAt || '';
+      paidAt.textContent = posOrder.paidAt
+        ? new Date(posOrder.paidAt).toLocaleString()
+        : '—';
+    } else {
+      status.textContent = 'Awaiting payment at the booth. Frame selection opens only after the cashier confirms payment.';
+      receipt.hidden = true;
+    }
+  }
+
+  async function refreshPosOrder() {
+    if (!me) {
+      posOrder = null;
+      posLoadError = '';
+      posEditError = '';
+      renderPaymentPanel();
+      return;
+    }
+    try {
+      const result = await callPosService({
+        action: 'receipt',
+        booth,
+        id: me.id,
+        token: me.token
+      });
+      posOrder = result.order || null;
+      posLoadError = '';
+    } catch (error) {
+      console.error('Could not load the customer POS receipt:', error);
+      posLoadError = error.message;
+    }
+    renderPaymentPanel();
+  }
+
+  async function updatePosOrder() {
+    if (!me || posBusy || posOrder?.paymentStatus !== 'unpaid') return;
+    posBusy = true;
+    posEditError = '';
+    renderPaymentPanel();
+    try {
+      const result = await callPosService({
+        action: 'quote',
+        booth,
+        id: me.id,
+        token: me.token,
+        extraPrints: $('#pos-extra-prints').value,
+        couponCode: $('#pos-coupon-code').value
+      });
+      posOrder = result.order;
+      posLoadError = '';
+    } catch (error) {
+      console.error('Could not update the customer POS order:', error);
+      posEditError = error.message;
+    } finally {
+      posBusy = false;
+      renderPaymentPanel();
+    }
+  }
+
+  $('#pos-update-order').addEventListener('click', updatePosOrder);
 
   function updatePushControls(message) {
     const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -260,12 +406,14 @@
     if (!data) { forget(); return show('join'); }
     state = data;
     updateTicketChannel();
+    await refreshPosOrder();
     render();
   }
 
   function render() {
     const s = state;
     updatePushControls();
+    renderPaymentPanel();
     const changed = s.status !== lastStatus;
     lastStatus = s.status;
     if (changed && s.status === 'in_session') {
@@ -391,8 +539,9 @@
     me = { id: data[0].id, token: data[0].token };
     localStorage.setItem(KEY, JSON.stringify(me));
     updatePushControls();
+    await refreshPosOrder();
     send('joined', {});
-    refresh();
+    await refresh();
   });
   $('#terms-open').addEventListener('click', () => termsDialog.showModal());
   $('#terms-close').addEventListener('click', () => termsDialog.close());
@@ -413,7 +562,9 @@
     closeTicketChannel();
     localStorage.removeItem(KEY);
     me = null; state = null; lastStatus = null; started = false; shots = 0; uploadFailure = null; uploadWaiting = false;
+    posOrder = null; posLoadError = ''; posEditError = '';
     updatePushControls();
+    renderPaymentPanel();
     shotPreviews = Array(SHOT_COUNT).fill(null);
     phoneRetakePendingIndex = null;
     renderShotPreviews(shotPreviews);
