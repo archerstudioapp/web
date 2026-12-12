@@ -1,0 +1,14 @@
+{
+  "currency": "PHP",
+  "basePricePHP": 75,
+  "defaultPrintCopies": 2,
+  "extraPrintPriceDivisor": 2,
+  "extraPrintRounding": "nearest-whole-peso",
+  "maxExtraPrints": 10,
+  "paper": {
+    "widthInches": 4,
+    "heightInches": 6,
+    "stripWidthInches": 2,
+    "stripHeightInches": 6
+  }
+}

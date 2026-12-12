@@ -44,7 +44,7 @@
 
   function announceCalledTicket(ticket) {
     const synthesis = window.speechSynthesis;
-    if (!synthesis || !window.SpeechSynthesisUtterance) return;
+    if (!synthesis || !window.SpeechSynthesisUtterance) return false;
     const ticketDigits = formatTicket(ticket).split('').join(' ');
     let completed = false;
     let voiceTimeout;
@@ -72,10 +72,11 @@
 
     if (synthesis.getVoices().length) {
       speak();
-      return;
+      return true;
     }
     synthesis.addEventListener('voiceschanged', speak);
     voiceTimeout = setTimeout(speak, 500);
+    return true;
   }
 
   async function notifyCustomerCalled(entry) {
@@ -145,11 +146,18 @@
     filter({ filter }) { applyFilter(filter); },
     frame({ index, filter }) {
       if (active.framed) return;
-      active.framed = true;
       const card = frameCards()[index];
-      if (card && !card.classList.contains('is-selected')) card.click();
+      if (!card?.dataset.frameId) {
+        return toast('The selected frame is unavailable. Please choose another frame.');
+      }
+      active.framed = true;
+      remote('select-frame', { frameId: card.dataset.frameId });
       applyFilter(filter);
       setTimeout(() => $('#btn-continue-to-capture')?.click(), 300);
+    },
+    selectPhotos({ indices }) {
+      if (!active || active.completed || !Array.isArray(indices)) return;
+      remote('select-photos', { indices });
     },
     shoot() {
       const start = $('#btn-start');
@@ -274,6 +282,7 @@
   async function patch(id, p) { await op('op_update', { p_id: id, p_patch: p }); ping(); }
 
   async function posRequest(payload) {
+    await window.ARCHER_PRICING_READY;
     const response = await fetch(POS_URL, {
       method: 'POST',
       headers: {
@@ -290,6 +299,10 @@
   }
 
   const formatPHP = (cents) => `PHP ${((Number(cents) || 0) / 100).toFixed(2)}`;
+  const extraUnitCents = (order) => order?.extraPrintUnitCents != null
+    && Number.isSafeInteger(Number(order.extraPrintUnitCents))
+    ? Number(order.extraPrintUnitCents)
+    : window.ARCHER_PRICING.extraPrintUnitCents;
 
   async function load() {
     try { entries = (await op('op_list')) || []; setOnline(true); }
@@ -335,6 +348,14 @@
       await load();
     }
   }
+  function recall() {
+    const called = current();
+    if (called?.status !== 'called') return;
+    if (!announceCalledTicket(called.ticket)) {
+      return toast('Speech announcements are not supported in this browser.');
+    }
+    toast(`Repeating number ${formatTicket(called.ticket)}.`);
+  }
   async function start() {
     const c = current();
     if (!c || c.status !== 'called') return;
@@ -358,6 +379,7 @@
       draw();
       return toast('Payment must be recorded before frame selection.');
     }
+    window.dispatchEvent(new CustomEvent('archer:payment-details', { detail: posOrder }));
     const queueNumber = formatTicket(c.ticket);
     if (!queueNumber) return toast(`Queue number ${c.ticket} is outside the supported range (0001–9999).`);
     active = { ...c, queueNumber, code: null, previewShots: Array(SHOT_COUNT).fill(null) };
@@ -502,7 +524,7 @@
     console.error('[queue] The control queue panel is missing');
     return;
   }
-  const run = { call: callNext, skip, start };
+  const run = { call: callNext, skip, start, recall };
   dock.querySelectorAll('[data-a]').forEach((b) => {
     b.onclick = async () => {
       b.disabled = true;
@@ -561,6 +583,7 @@
     dock.querySelector('[data-a=call]').disabled = !!c || !waiting.length;
     dock.querySelector('[data-a=skip]').disabled = c?.status !== 'called';
     dock.querySelector('[data-a=start]').disabled = c?.status !== 'called' || isBusy();
+    dock.querySelector('[data-a=recall]').disabled = c?.status !== 'called';
     renderPos();
     $('#qd-status').textContent = [
       online ? 'Queue ready' : 'Queue paused. Trying to reconnect',
@@ -618,15 +641,22 @@
     gcashInput.disabled = method.disabled || method.value !== 'gcash';
 
     if (order) {
+      const unitCents = extraUnitCents(order);
+      const extraTotalCents = order.extraPrintTotalCents != null
+        && Number.isSafeInteger(Number(order.extraPrintTotalCents))
+        ? Number(order.extraPrintTotalCents)
+        : Number(order.extraPrints) * unitCents;
       $('#pos-extra-print-total').textContent =
-        `${order.extraPrints} × PHP 38.00 = ${formatPHP(order.extraPrints * 3800)}`;
+        `${order.extraPrints} × ${formatPHP(unitCents)} = ${formatPHP(extraTotalCents)}`;
       $('#pos-subtotal').textContent = formatPHP(order.subtotalCents);
       $('#pos-discount').textContent = order.couponCode
         ? `${order.couponCode} · -${formatPHP(order.discountCents)}`
         : 'None';
       $('#pos-total').textContent = formatPHP(order.totalCents);
     } else {
-      $('#pos-extra-print-total').textContent = '0 × PHP 38.00';
+      const unitCents = window.ARCHER_PRICING?.extraPrintUnitCents;
+      $('#pos-extra-print-total').textContent =
+        `0 × ${unitCents ? formatPHP(unitCents) : 'PHP …'}`;
       $('#pos-subtotal').textContent = '—';
       $('#pos-discount').textContent = '—';
       $('#pos-total').textContent = '—';
@@ -787,6 +817,7 @@
   function syncCouponValueInput() {
     const percent = $('#pos-coupon-type').value === 'percent';
     const input = $('#pos-coupon-value');
+    input.min = percent ? '1' : '0.01';
     input.max = percent ? '100' : '100000';
     input.step = percent ? '1' : '0.01';
     input.placeholder = percent ? '1 to 100' : 'PHP amount';

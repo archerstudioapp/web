@@ -1,48 +1,58 @@
 /**
- * frameStyles.js
- * ------------------------------------------------
- * Card shape: 2in x 6in (1:3) — the industry-standard physical photobooth
- * strip size, with a dedicated TITLE band up top and a LOGO/caption band
- * at the bottom, so branding never crowds the photos.
- *
- * Each frame is still just two customizable image layers:
- * Main Background — public/frames/<id>/background.svg
- * Overlay         — public/frames/<id>/overlay.svg (transparent over the
- * photo area; only border/decoration/title/logo ink)
- *
- * ...plus, new: each of the 4 photo SLOTS carries its own style —
- * { x, y, w, h,         fractions (0..1) of the REF_W x REF_H canvas
- * rotate,               degrees, -30..30, applied only to the final composite
- * border,               true/false
- * borderColor,          default '#ffffff'
- * borderWidth,          fraction of REF_W
- * radius }              true/false — rounded corners
- *
- * ...and now: each FRAME can also carry a `filter` — a CSS `filter`
- * string (grayscale, sepia, contrast, etc.) applied only to the photo
- * pixels inside each slot (background/overlay art is never filtered).
- * Reuse one of the FILTERS presets below, combine your own, or omit it
- * for 'none'. See FILTERS for ready-made looks (classicBlack, sepia, ...).
- *
- * To make your own frame: duplicate a folder under public/frames/, drop in
- * your own background/overlay art (any image format, same 1:3 aspect,
- * e.g. 600x1800 or 1200x3600), add a FRAMES entry, and set `slots` —
- * reuse SLOT_LAYOUT below if you just want to restyle borders/rotation.
- */
+* frameStyles.js
+* ------------------------------------------------
+* Card shape: 2in x 6in (1:3) — the industry-standard physical photobooth
+* strip size, with a dedicated TITLE band up top and a LOGO/caption band
+* at the bottom, so branding never crowds the photos.
+*
+* Each frame can have two customizable image layers:
+* Main Background — optional public/frames/<id>/background.svg
+* Overlay         — optional public/frames/<id>/overlay.svg (transparent over
+* the photo area; only border/decoration/title/logo ink)
+*
+* ...plus, new: each of the 1–6 photo SLOTS carries its own style —
+* { x, y, w, h,         fractions (0..1) of the REF_W x REF_H canvas
+* rotate,               degrees, -30..30, applied only to the final composite
+* border,               true/false
+* borderColor,          default '#ffffff'
+* borderWidth,          fraction of REF_W
+* radius }              true/false — rounded corners
+*
+* ...and now: each FRAME can also carry a `filter` — a CSS `filter`
+* string (grayscale, sepia, contrast, etc.) applied only to the photo
+* pixels inside each slot (background/overlay art is never filtered).
+* Reuse one of the FILTERS presets below, combine your own, or omit it
+* for 'none'. See FILTERS for ready-made looks (classicBlack, sepia, ...).
+*
+* To make your own frame: duplicate a folder under public/frames/, drop in
+* your own background/overlay art (any image format, same 1:3 aspect,
+* e.g. 600x1800 or 1200x3600), add a FRAMES entry, and set `slots` —
+* use slotsWith(styles, count) to generate a 1–6 slot layout with shared
+* geometry and per-slot border/rotation overrides.
+*/
 (function (global) {
   const REF_W = 600;
   const REF_H = 1800; // 600 x 1800 = 1:3 = 2in x 6in
   // Shared geometry: Pushed up to the top, thicker side margins,
   // leaving the bottom ~18% completely open for branding.
-  const SLOT_LAYOUT = [
-    { x: 0.10, y: 0.04, w: 0.80, h: 0.18 },
-    { x: 0.10, y: 0.24, w: 0.80, h: 0.18 },
-    { x: 0.10, y: 0.44, w: 0.80, h: 0.18 },
-    { x: 0.10, y: 0.64, w: 0.80, h: 0.18 }
-  ];
-  /** Merge SLOT_LAYOUT rects with per-slot style overrides. */
-  function slotsWith(styles) {
-    return SLOT_LAYOUT.map((rect, i) => ({ ...rect, ...(styles[i] || styles[0] || {}) }));
+  function slotLayout(count) {
+    const startY = 0.04;
+    const totalSpan = 0.78;
+    const gapY = 0.02;
+    const height = (totalSpan - gapY * (count - 1)) / count;
+    return Array.from({ length: count }, (_, i) => ({
+      x: 0.10,
+      y: startY + i * (height + gapY),
+      w: 0.80,
+      h: height
+    }));
+  }
+  /** Merge a 1–6 slot layout with per-slot style overrides. */
+  function slotsWith(styles, count = 4) {
+    if (!Number.isInteger(count) || count < 1 || count > 6) {
+      throw new RangeError('A frame must have between 1 and 6 photo slots.');
+    }
+    return slotLayout(count).map((rect, i) => ({ ...rect, ...(styles[i] || styles[0] || {}) }));
   }
   // ---- Reusable photo-filter presets ----------------------------------
   // Plain CSS `filter` strings (https://developer.mozilla.org/docs/Web/CSS/filter).
@@ -84,7 +94,7 @@
         { rotate: 0, border: true, radius: false, borderColor: '#000000', borderWidth: 0.0117 }
       ])
     },
-        {
+    {
       id: 'classic-black',
       name: 'FILM',
       description: 'ArcherStudio Film Classics',
@@ -94,7 +104,7 @@
       filter: FILTERS.classicBlack,
       slots: slotsWith([
         { rotate: 0, border: true, radius: false, borderColor: '#1e1e1e', borderWidth: 0.01 }
-      ])
+      ], 3)
     },
     {
       id: 'black-white',
@@ -180,7 +190,7 @@
     {
       id: 'ledger',
       name: 'GIANTS',
-      description: 'Proud and Loud as URS Giant!',
+      description: 'ArcherStudio',
       background: 'frames/GIANTS/background.svg',
       overlay: 'frames/GIANTS/overlay.svg',
       captionColor: '#000000',
@@ -208,7 +218,7 @@
     return promise;
   }
   /** A small reusable neutral-gray placeholder, used where a thumbnail needs
-   * to preview a slot before a real photo exists. */
+  * to preview a slot before a real photo exists. */
   let placeholderImg = null;
   function getPlaceholderImage() {
     if (placeholderImg) return placeholderImg;
@@ -225,7 +235,7 @@
     ctx.drawImage(img, dx, dy, dw, dh);
   }
   /** Preserve aspect ratio, centered/letterboxed — used for the live Display
-   * overlay, whose box is sized to a single slot's aspect, not the whole card. */
+  * overlay, whose box is sized to a single slot's aspect, not the whole card. */
   function drawContained(ctx, img, dx, dy, dw, dh) {
     const scale = Math.min(dw / img.width, dh / img.height);
     const rw = img.width * scale;
@@ -257,19 +267,27 @@
   }
   async function drawBackground(ctx, frameId, w, h, opts = {}) {
     const frame = getFrame(frameId);
+    if (!frame.background) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
     const img = await loadImage(frame.background);
     (opts.fit === 'contain' ? drawContained : drawStretched)(ctx, img, 0, 0, w, h);
   }
   async function drawOverlay(ctx, frameId, w, h, opts = {}) {
     const frame = getFrame(frameId);
+    if (!frame.overlay) return;
     const img = await loadImage(frame.overlay);
     (opts.fit === 'contain' ? drawContained : drawStretched)(ctx, img, 0, 0, w, h);
   }
   function preloadFrame(frameId) {
     const frame = getFrame(frameId);
-    return Promise.all([loadImage(frame.background), loadImage(frame.overlay)]);
+    return Promise.all(
+      [frame.background, frame.overlay].filter(Boolean).map(loadImage)
+    );
   }
-  /** Pixel rects for all 4 slots at canvas size (w, h) — geometry only. */
+  /** Pixel rects for all photo slots at canvas size (w, h) — geometry only. */
   function getSlots(frameId, w, h) {
     const frame = getFrame(frameId);
     return frame.slots.map((s) => ({
@@ -280,22 +298,22 @@
     }));
   }
   /** A single slot's aspect ratio (width/height) — used to size the live
-   * Display stage so the camera preview crops exactly like the final print. */
+  * Display stage so the camera preview crops exactly like the final print. */
   function getSlotAspect(frameId, index = 0) {
     const frame = getFrame(frameId);
     const s = frame.slots[index];
     return (s.w * REF_W) / (s.h * REF_H);
   }
   /**
-   * Draw one photo into slot `index` of `frameId`, on a canvas sized
-   * (canvasW, canvasH) — applying that slot's rotate/border/radius, and
-   * the frame's photo `filter` (if any), exactly as authored. Used
-   * identically for thumbnails, the final print, and the animated
-   * photocard, so styling only ever needs to be defined once.
-   *
-   * NEW: filterOverride allows dynamic filters (from the radio buttons)
-   * to take precedence over the frame's default filter.
-   */
+  * Draw one photo into slot `index` of `frameId`, on a canvas sized
+  * (canvasW, canvasH) — applying that slot's rotate/border/radius, and
+  * the frame's photo `filter` (if any), exactly as authored. Used
+  * identically for thumbnails, the final print, and the animated
+  * photocard, so styling only ever needs to be defined once.
+  *
+  * NEW: filterOverride allows dynamic filters (from the radio buttons)
+  * to take precedence over the frame's default filter.
+  */
   function drawSlot(ctx, frameId, index, img, canvasW, canvasH, filterOverride = 'default') {
     const frame = getFrame(frameId);
     const s = frame.slots[index];
@@ -314,7 +332,7 @@
     if (s.radius) roundRectPath(ctx, -w / 2, -h / 2, w, h, cornerRadius);
     else ctx.rect(-w / 2, -h / 2, w, h);
     ctx.clip();
-
+    
     // Evaluate which filter to use (Override > Frame default > None)
     let activeFilter = 'none';
     if (filterOverride && filterOverride !== 'default') {
@@ -322,7 +340,7 @@
     } else {
       activeFilter = frame.filter || 'none';
     }
-
+    
     ctx.filter = activeFilter;
     drawImageCover(ctx, img, -w / 2, -h / 2, w, h);
     ctx.filter = 'none'; // reset

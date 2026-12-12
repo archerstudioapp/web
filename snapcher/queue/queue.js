@@ -33,11 +33,13 @@
   let me = null;
   try { me = JSON.parse(localStorage.getItem(KEY)); } catch { /* fresh visitor */ }
   let state = null, lastStatus = null, shots = 0, uploadFailure = null, uploadWaiting = false;
-  let shotPreviews = Array(SHOT_COUNT).fill(null), activePhoneShotIndex = null, phoneRetakePendingIndex = null;
+  let shotPreviews = Array(SHOT_COUNT).fill(null), phoneRetakePendingIndex = null, phoneRetakeReady = false;
+  let selectedPhoneShotIndices = new Set(), phoneSelectionSubmitted = false;
   let ticketChannel = null, ticketChannelName = '', ticketChannelReady = false, pendingCommands = [];
   let callAlertTimer = null, callAudioContext = null;
   let pushRegistration = null, pushSubscription = null, pushBusy = false;
   let posOrder = null, posLoadError = '', posEditError = '', posBusy = false;
+  let couponDirty = false; // typed but not yet applied
   const pick = { frame: null, filter: 'none' };
 
   const show = (v) => document.querySelectorAll('[data-view]').forEach((el) => { el.hidden = el.dataset.view !== v; });
@@ -73,6 +75,7 @@
   }
 
   async function callPosService(payload) {
+    await window.ARCHER_PRICING_READY;
     const response = await fetch(POS_URL, {
       method: 'POST',
       headers: {
@@ -104,6 +107,7 @@
     if (!panel) return;
     const hideCompletely = !me || shouldHidePaymentPanel();
     panel.hidden = hideCompletely;
+    if (!me) couponDirty = false;
     if (hideCompletely) return;
 
     const status = $('#pos-customer-status');
@@ -118,6 +122,10 @@
     const editable = posOrder?.paymentStatus === 'unpaid'
       && ['waiting', 'called'].includes(state?.status)
       && !posBusy;
+    const quoteDirty = !!posOrder && (
+      Number(extraPrints.value) !== Number(posOrder.extraPrints)
+      || couponCode.value.trim().toUpperCase() !== String(posOrder.couponCode || '').toUpperCase()
+    );
 
     if (controls) controls.hidden = isPaid;
     if (totals) totals.hidden = isPaid;
@@ -127,7 +135,7 @@
     if (document.activeElement !== extraPrints && posOrder) {
       extraPrints.value = String(posOrder.extraPrints ?? 0);
     }
-    if (document.activeElement !== couponCode && posOrder) {
+    if (!couponDirty && posOrder) {
       couponCode.value = posOrder.couponCode || '';
     }
 
@@ -146,8 +154,16 @@
     }
 
     $('#pos-customer-subtotal').textContent = formatPHP(posOrder.subtotalCents);
+    const extraUnitCents = posOrder.extraPrintUnitCents != null
+      && Number.isSafeInteger(Number(posOrder.extraPrintUnitCents))
+      ? Number(posOrder.extraPrintUnitCents)
+      : window.ARCHER_PRICING.extraPrintUnitCents;
+    const extraTotalCents = posOrder.extraPrintTotalCents != null
+      && Number.isSafeInteger(Number(posOrder.extraPrintTotalCents))
+      ? Number(posOrder.extraPrintTotalCents)
+      : Number(posOrder.extraPrints) * extraUnitCents;
     $('#pos-customer-extra-print-total').textContent =
-      `${posOrder.extraPrints} × PHP 38.00 = ${formatPHP(posOrder.extraPrints * 3800)}`;
+      `${posOrder.extraPrints} × ${formatPHP(extraUnitCents)} = ${formatPHP(extraTotalCents)}`;
     $('#pos-customer-discount').textContent = posOrder.couponCode
       ? `${posOrder.couponCode} · -${formatPHP(posOrder.discountCents)}`
       : 'None';
@@ -156,6 +172,19 @@
       status.textContent = 'Payment received. Your receipt is below.';
       receipt.hidden = false;
       $('#pos-customer-receipt-no').textContent = posOrder.receiptNo || '—';
+      $('#pos-customer-receipt-base').textContent = formatPHP(posOrder.baseAmountCents);
+      $('#pos-customer-receipt-extra-qty').textContent =
+        `${posOrder.extraPrints} × ${formatPHP(extraUnitCents)}`;
+      $('#pos-customer-receipt-extra').textContent =
+        formatPHP(extraTotalCents);
+      $('#pos-customer-receipt-extra-row').hidden = !posOrder.extraPrints;
+      $('#pos-customer-receipt-subtotal').textContent = formatPHP(posOrder.subtotalCents);
+      $('#pos-customer-receipt-total').textContent = formatPHP(posOrder.totalCents);
+      const hasCoupon = !!posOrder.couponCode;
+      $('#pos-customer-receipt-discount-row').hidden = !hasCoupon;
+      $('#pos-customer-receipt-coupon').textContent = hasCoupon ? `(${posOrder.couponCode})` : '';
+      $('#pos-customer-receipt-discount').textContent =
+        hasCoupon ? `-${formatPHP(posOrder.discountCents)}` : '';
       $('#pos-customer-method').textContent = ({
         cash: 'Cash',
         gcash: 'GCash',
@@ -175,7 +204,9 @@
         ? new Date(posOrder.paidAt).toLocaleString()
         : '—';
     } else {
-      status.textContent = 'Awaiting payment at the booth. Frame selection opens only after the cashier confirms payment.';
+      status.textContent = quoteDirty
+        ? 'Order details changed. Apply the coupon or update the order before payment.'
+        : 'Awaiting payment at the booth. Frame selection opens only after the cashier confirms payment.';
       receipt.hidden = true;
     }
   }
@@ -207,8 +238,13 @@
   async function updatePosOrder() {
     if (!me || posBusy || posOrder?.paymentStatus !== 'unpaid') return;
     const rawPrints = Number.parseInt($('#pos-extra-prints').value, 10);
-    const extraPrints = Number.isFinite(rawPrints) ? Math.max(0, Math.min(10, rawPrints)) : 0;
+    const maxExtraPrints = window.ARCHER_PRICING?.maxExtraPrints ?? 10;
+    const extraPrints = Number.isFinite(rawPrints)
+      ? Math.max(0, Math.min(maxExtraPrints, rawPrints))
+      : 0;
     $('#pos-extra-prints').value = String(extraPrints);
+    // Read before re-rendering, which can overwrite the input.
+    const enteredCoupon = $('#pos-coupon-code').value.trim();
     posBusy = true;
     posEditError = '';
     renderPaymentPanel();
@@ -219,9 +255,10 @@
         id: me.id,
         token: me.token,
         extraPrints,
-        couponCode: $('#pos-coupon-code').value.trim()
+        couponCode: enteredCoupon
       });
       posOrder = result.order;
+      couponDirty = false;
       posLoadError = '';
     } catch (error) {
       console.error('Could not update the customer POS order:', error);
@@ -234,6 +271,18 @@
 
   $('#pos-extra-prints').addEventListener('change', updatePosOrder);
   $('#pos-update-order').addEventListener('click', updatePosOrder);
+  $('#pos-coupon-code').addEventListener('input', (event) => {
+    event.target.value = event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    couponDirty = true;
+    renderPaymentPanel();
+  });
+  $('#pos-coupon-code').addEventListener('change', updatePosOrder);
+  $('#pos-coupon-code').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      updatePosOrder();
+    }
+  });
 
   function updatePushControls(message) {
     const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -386,6 +435,7 @@
         if (!me || payload.id !== me.id) return;
         if (phoneRetakePendingIndex !== null && payload.previewIndex === phoneRetakePendingIndex) {
           phoneRetakePendingIndex = null;
+          phoneRetakeReady = false;
         }
         setShots(payload.shot);
         if (Array.isArray(payload.previews)) renderShotPreviews(payload.previews);
@@ -394,8 +444,11 @@
       .on('broadcast', { event: 'retake-ready' }, ({ payload }) => {
         if (!me || payload.id !== me.id || !Number.isInteger(payload.shot)) return;
         phoneRetakePendingIndex = payload.shot;
+        phoneRetakeReady = true;
         $('#shutter').disabled = false;
+        $('#shutter').hidden = false;
         $('#shot-label').textContent = `Tap the shutter to retake shot ${payload.shot + 1}.`;
+        renderPhonePhotoSelection();
       })
       .on('broadcast', { event: 'upload-status' }, ({ payload }) => {
         if (!me || payload.id !== me.id) return;
@@ -446,6 +499,9 @@
     if (changed && s.status === 'in_session') {
       shotPreviews = Array(SHOT_COUNT).fill(null);
       phoneRetakePendingIndex = null;
+      phoneRetakeReady = false;
+      selectedPhoneShotIndices.clear();
+      phoneSelectionSubmitted = false;
       renderShotPreviews(shotPreviews);
     }
     if (s.status !== 'called') stopCallAlert();
@@ -504,6 +560,7 @@
     }
 
     renderPaymentPanel();
+    renderPhonePhotoSelection();
   }
 
   function unlockCallAudio() {
@@ -611,7 +668,11 @@
       const b = document.createElement('button');
       const frameData = typeof frame === 'string' ? { name: frame } : frame;
       const name = frameData.name || `Frame ${i + 1}`;
+      const frameDefinition = ArcherFrames.FRAMES.find((item) => item.name === name);
+      const photoCount = frameDefinition?.slots.length;
+      const photoLabel = photoCount ? `${photoCount} photo${photoCount === 1 ? '' : 's'}` : '';
       b.className = 'choice frame-choice'; b.setAttribute('aria-pressed', 'false');
+      if (photoCount) b.setAttribute('aria-label', `${name}, ${photoLabel}`);
       const preview = document.createElement('span');
       preview.className = 'frame-choice__preview';
       preview.setAttribute('aria-hidden', 'true');
@@ -636,6 +697,12 @@
       title.className = 'frame-choice__name';
       title.textContent = name;
       b.appendChild(title);
+      if (photoCount) {
+        const count = document.createElement('span');
+        count.className = 'frame-choice__count';
+        count.textContent = photoLabel;
+        b.appendChild(count);
+      }
       b.onclick = () => {
         pick.frame = i;
         list.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
@@ -679,7 +746,8 @@
     const ctx = canvas.getContext('2d');
     await ArcherFrames.drawBackground(ctx, frameId, canvas.width, canvas.height);
     const placeholder = ArcherFrames.getPlaceholderImage();
-    for (let i = 0; i < 4; i++) {
+    const frame = ArcherFrames.getFrame(frameId);
+    for (let i = 0; i < frame.slots.length; i++) {
       ArcherFrames.drawSlot(ctx, frameId, i, placeholder, canvas.width, canvas.height);
     }
     await ArcherFrames.drawOverlay(ctx, frameId, canvas.width, canvas.height);
@@ -702,12 +770,14 @@
     shots = Math.max(0, Math.min(SHOT_COUNT, n));
     document.querySelectorAll('#counter span').forEach((s, i) => s.classList.toggle('on', i < shots));
     $('#shot-label').textContent = shots >= SHOT_COUNT
-      ? 'Tap any photo to retake it.'
+      ? 'Select photos for your strip below. Use refresh to retake.'
       : shots > 0
         ? `Shot ${shots} captured. Continue when you’re ready for shot ${shots + 1}.`
         : 'Tap the button to take shot 1 of 6.';
-    $('#shutter').disabled = shots >= SHOT_COUNT && phoneRetakePendingIndex === null;
+    $('#shutter').disabled = (phoneRetakePendingIndex !== null && !phoneRetakeReady)
+      || (shots >= SHOT_COUNT && phoneRetakePendingIndex === null);
     $('#continue').disabled = shots === 0 || shots >= SHOT_COUNT;
+    renderPhonePhotoSelection();
   }
 
   function renderShotPreviews(previews) {
@@ -722,11 +792,13 @@
     document.querySelectorAll('[data-shot-preview]').forEach((button) => {
       const index = Number(button.dataset.shotPreview);
       const preview = shotPreviews[index];
+      const retakeButton = document.querySelector(`[data-shot-retake="${index}"]`);
       let image = button.querySelector('img');
       if (!preview) {
         image?.remove();
         button.classList.remove('has-photo');
         button.disabled = true;
+        if (retakeButton) retakeButton.disabled = true;
         return;
       }
       if (!image) {
@@ -737,31 +809,98 @@
       image.src = preview;
       button.classList.add('has-photo');
       button.disabled = false;
+      if (retakeButton) retakeButton.disabled = phoneSelectionSubmitted;
     });
+    renderPhonePhotoSelection();
   }
 
-  function openPhoneShotAction(index) {
-    const preview = shotPreviews[index];
-    if (!preview) return;
-    activePhoneShotIndex = index;
-    $('#phone-shot-action-image').src = preview;
-    $('#phone-shot-action-image').alt = `Shot ${index + 1}`;
-    $('#phone-shot-action-number').textContent = `Shot ${index + 1}`;
-    $('#phone-shot-action').showModal();
+  function requiredPhonePrintCount() {
+    const selected = state?.frames?.[state.frame_index];
+    const name = typeof selected === 'string' ? selected : selected?.name;
+    const frame = ArcherFrames.FRAMES.find((item) => item.name === name);
+    return frame ? frame.slots.length : null;
   }
 
   document.querySelectorAll('[data-shot-preview]').forEach((button) => {
-    button.addEventListener('click', () => openPhoneShotAction(Number(button.dataset.shotPreview)));
+    button.addEventListener('click', () => togglePhoneShotSelection(Number(button.dataset.shotPreview)));
   });
-  $('#phone-shot-action-retake').addEventListener('click', () => {
-    if (activePhoneShotIndex === null) return;
-    const shotIndex = activePhoneShotIndex;
-    cmd('retakeShot', { index: shotIndex });
-    $('#phone-shot-action').close();
-    $('#shot-label').textContent = `Retaking shot ${shotIndex + 1} on the booth display.`;
+  document.querySelectorAll('[data-shot-retake]').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (phoneSelectionSubmitted) return;
+      const shotIndex = Number(button.dataset.shotRetake);
+      if (!shotPreviews[shotIndex] || phoneRetakePendingIndex !== null) return;
+      phoneRetakePendingIndex = shotIndex;
+      phoneRetakeReady = false;
+      $('#shutter').disabled = true;
+      cmd('retakeShot', { index: shotIndex });
+      $('#shot-label').textContent = `Retaking shot ${shotIndex + 1} on the booth display.`;
+      renderPhonePhotoSelection();
+    });
   });
-  $('#phone-shot-action-close').addEventListener('click', () => $('#phone-shot-action').close());
-  $('#phone-shot-action').addEventListener('close', () => { activePhoneShotIndex = null; });
+  $('#use-selected-photos').addEventListener('click', () => {
+    const requiredCount = requiredPhonePrintCount();
+    const indices = Array.from(selectedPhoneShotIndices).sort((a, b) => a - b);
+    if (shots !== SHOT_COUNT || !requiredCount || indices.length !== requiredCount || phoneSelectionSubmitted) return;
+    phoneSelectionSubmitted = true;
+    renderPhonePhotoSelection();
+    cmd('selectPhotos', { indices });
+  });
+
+  function togglePhoneShotSelection(index) {
+    if (!shotPreviews[index] || phoneSelectionSubmitted) return;
+    const requiredCount = requiredPhonePrintCount();
+    if (!requiredCount) {
+      $('#phone-selection-status').textContent = 'Photo count unavailable. Please choose on the display.';
+      return;
+    }
+    if (selectedPhoneShotIndices.has(index)) {
+      selectedPhoneShotIndices.delete(index);
+    } else if (selectedPhoneShotIndices.size < requiredCount) {
+      selectedPhoneShotIndices.add(index);
+    } else {
+      $('#phone-selection-status').textContent =
+        `Choose ${requiredCount} photos. Remove one before choosing another.`;
+      return;
+    }
+    renderPhonePhotoSelection();
+  }
+
+  function renderPhonePhotoSelection() {
+    const requiredCount = requiredPhonePrintCount();
+    const selectedCount = selectedPhoneShotIndices.size;
+    document.querySelectorAll('[data-shot-preview]').forEach((button) => {
+      const selected = selectedPhoneShotIndices.has(Number(button.dataset.shotPreview));
+      button.classList.toggle('is-selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+      if (phoneSelectionSubmitted) button.disabled = true;
+    });
+    document.querySelectorAll('[data-shot-retake]').forEach((button) => {
+      button.disabled = phoneSelectionSubmitted
+        || phoneRetakePendingIndex !== null
+        || !shotPreviews[Number(button.dataset.shotRetake)];
+    });
+
+    const status = $('#phone-selection-status');
+    const useButton = $('#use-selected-photos');
+    if (phoneSelectionSubmitted) {
+      status.textContent = 'Your selection was sent to the display.';
+    } else if (!requiredCount) {
+      status.textContent = 'Choose a frame first to see how many photos go in the strip.';
+    } else {
+      status.textContent = `Select ${requiredCount} photos for your strip · ${selectedCount} of ${requiredCount} selected.`;
+    }
+    useButton.hidden = shots < SHOT_COUNT;
+    useButton.textContent = requiredCount
+      ? `Use ${requiredCount} selected photos`
+      : 'Use selected photos';
+    useButton.disabled = !requiredCount
+      || shots < SHOT_COUNT
+      || selectedCount !== requiredCount
+      || phoneRetakePendingIndex !== null
+      || phoneSelectionSubmitted;
+    $('#continue').hidden = shots >= SHOT_COUNT;
+    $('#shutter').hidden = shots >= SHOT_COUNT && phoneRetakePendingIndex === null;
+  }
 
   function flashPage() {
     const f = $('#flash');
@@ -771,6 +910,7 @@
     buzz(40);
     cmd('shoot');
     if (phoneRetakePendingIndex !== null) {
+      phoneRetakeReady = false;
       $('#shutter').disabled = true;
       $('#shot-label').textContent = `Taking retake of shot ${phoneRetakePendingIndex + 1}…`;
       return;
