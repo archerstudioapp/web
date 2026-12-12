@@ -12,6 +12,7 @@
   const sb = supabase.createClient(cfg.url, cfg.anonKey);
   const booth = cfg.boothId;
   const POS_URL = new URL('/functions/v1/queue-pos', cfg.url).toString();
+  const PUSH_URL = new URL('/functions/v1/queue-push', cfg.url).toString();
   const SHOT_COUNT = 6;
   const RESET_AFTER_MS = 10000; // how long the result stays on the booth before auto-reset
   const $ = (s) => document.querySelector(s);
@@ -78,7 +79,8 @@
   }
 
   async function notifyCustomerCalled(entry) {
-    const response = await fetch(new URL('/functions/v1/queue-push', cfg.url), {
+    if (!pin) return;
+    const response = await fetch(PUSH_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -93,6 +95,11 @@
     });
     const result = await response.json().catch(() => null);
     if (!response.ok) {
+      if (response.status === 403) {
+        pin = null;
+        sessionStorage.removeItem('archer-pin');
+        askPin();
+      }
       throw new Error(result?.error || `Push service returned HTTP ${response.status}.`);
     }
     if (result?.sent > 0) {
@@ -105,7 +112,8 @@
   }
 
   async function cleanupCustomerPush(entry) {
-    const response = await fetch(new URL('/functions/v1/queue-push', cfg.url), {
+    if (!pin || !entry?.id) return;
+    const response = await fetch(PUSH_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -120,6 +128,11 @@
     });
     const result = await response.json().catch(() => null);
     if (!response.ok) {
+      if (response.status === 403) {
+        pin = null;
+        sessionStorage.removeItem('archer-pin');
+        askPin();
+      }
       throw new Error(result?.error || `Push service returned HTTP ${response.status}.`);
     }
   }
@@ -316,7 +329,7 @@
     const c = current();
     if (c?.status === 'called') {
       await patch(c.id, { status: 'skipped' });
-      cleanupCustomerPush(c).catch((error) => console.error('Could not clear skipped-ticket push settings:', error));
+      cleanupCustomerPush(c).catch((error) => console.warn('Could not clear skipped-ticket push settings:', error));
       await load();
     }
   }
@@ -427,6 +440,7 @@
       draw();
       await sendCustomerUploadStatus('error');
       await patch(active.id, { status: 'skipped' });
+      cleanupCustomerPush(active).catch((error) => console.warn('Could not clear failed-ticket push settings:', error));
       scheduleReset(active);
       return;
     }
@@ -441,13 +455,11 @@
       png_url: viewerUrl,
       gif_url: viewerUrl
     });
-    cleanupCustomerPush(active).catch((error) => console.error('Could not clear completed-ticket push settings:', error));
+    cleanupCustomerPush(active).catch((error) => console.warn('Could not clear completed-ticket push settings:', error));
     active.uploadState = 'success';
     active.completed = true;
     showResult(active.result, appsScriptUrl, viewerUrl);
     draw();
-
-    cleanupCustomerPush(active).catch((error) => console.error('Could not clear failed-ticket push settings:', error));
     scheduleReset(active);
   }
 
@@ -534,7 +546,7 @@
       lastAnnouncedCallId = c.id;
       announceCalledTicket(c.ticket);
       notifyCustomerCalled(c).catch((error) => {
-        console.error('Could not send queue push notification:', error);
+        console.warn('Could not send queue push notification:', error);
         toast('Push call notification could not be sent. The on-page call alert is still active.');
       });
     }
@@ -789,7 +801,7 @@
 
   function askPin() {
     const v = prompt('Queue operator PIN (set in Supabase schema.sql):');
-    if (v) { pin = v; sessionStorage.setItem('archer-pin', v); load(); }
+    if (v) { pin = v.trim(); sessionStorage.setItem('archer-pin', pin); load(); }
   }
 
   if (!pin) askPin();
