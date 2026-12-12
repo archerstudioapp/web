@@ -14,13 +14,13 @@
   const POS_URL = new URL('/functions/v1/queue-pos', cfg.url).toString();
   const PUSH_URL = new URL('/functions/v1/queue-push', cfg.url).toString();
   const SHOT_COUNT = 6;
-  const RESET_AFTER_MS = 10000; // how long the result stays on the booth before auto-reset
+  const RESET_AFTER_MS = 10000;
   const $ = (s) => document.querySelector(s);
 
   let pin = sessionStorage.getItem('archer-pin');
   let entries = [];
   let auto = localStorage.getItem('archer-auto') !== 'off';
-  let active = null; // the queue entry currently running in the booth
+  let active = null;
   let ticketChannel = null;
   let latestUploadStatus = null;
   let lastAnnouncedCallId = null;
@@ -137,7 +137,6 @@
     }
   }
 
-  // ---- Phone action → Control Panel button. Adjust here if your flow differs. ----
   const ACTIONS = {
     preview({ index }) {
       const card = frameCards()[index];
@@ -154,8 +153,13 @@
     },
     shoot() {
       const start = $('#btn-start');
-      if (!active.started && start && !start.disabled) { active.started = true; start.click(); }
-      else $('#btn-force-ready')?.click();
+      if (!active.started && start && !start.disabled) {
+        active.started = true;
+        start.click();
+        setTimeout(() => $('#btn-force-ready')?.click(), 120);
+      } else {
+        $('#btn-force-ready')?.click();
+      }
     },
     continue() { $('#btn-force-ready')?.click(); },
     retakeShot({ index }) { remote('retake-shot', { index }); },
@@ -244,7 +248,6 @@
     (function loop() { if (fn()) return ok(); if (Date.now() - t0 > ms) return no(new Error('timeout')); setTimeout(loop, 150); })();
   });
 
-  // ---- Supabase ----
   const channel = sb.channel(`booth:${booth}`)
     .on('broadcast', { event: 'joined' }, () => load())
     .subscribe();
@@ -319,7 +322,6 @@
     tick();
   }
 
-  // ---- Queue actions ----
   async function callNext() {
     if (current()) return;
     const next = entries.find((e) => e.status === 'waiting');
@@ -384,7 +386,6 @@
     if (auto && !active && !isBusy() && !current()) callNext();
   }
 
-  // ---- Follow the booth through generate → done ----
   new MutationObserver(() => {
     if (!active) return;
     if (!$('#generating-overlay').hidden && !active.gen) {
@@ -491,7 +492,7 @@
       } catch (error) {
         toast(`Control panel reset was not confirmed: ${error.message}`);
       }
-      load(); // auto-calls the next number
+      load();
     }, RESET_AFTER_MS);
   }
   window.addEventListener('online', load);
@@ -503,15 +504,15 @@
   }
   const run = { call: callNext, skip, start };
   dock.querySelectorAll('[data-a]').forEach((b) => {
-  b.onclick = async () => {
-    b.disabled = true;
-    try { await run[b.dataset.a](); }
-    catch (error) {
-      console.error('Queue action failed:', error);
-      toast('Could not update the queue. Please try again.');
-    }
-    draw();
-  };
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await run[b.dataset.a](); }
+      catch (error) {
+        console.error('Queue action failed:', error);
+        toast('Could not update the queue. Please try again.');
+      }
+      draw();
+    };
   });
   $('#qd-auto').checked = auto;
   $('#qd-auto').onchange = (e) => { auto = e.target.checked; localStorage.setItem('archer-auto', auto ? 'on' : 'off'); tick(); };
@@ -631,7 +632,7 @@
       $('#pos-total').textContent = '—';
     }
 
-    let cashReceived = Number(cashInput.value);
+    const cashReceived = Number(cashInput.value);
     const cashValid = Number.isFinite(cashReceived) && cashInput.value !== ''
       && Math.round(cashReceived * 100) >= total;
     if (method.value === 'cash' && cashInput.value !== '') {

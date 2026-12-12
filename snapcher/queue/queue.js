@@ -32,7 +32,7 @@
 
   let me = null;
   try { me = JSON.parse(localStorage.getItem(KEY)); } catch { /* fresh visitor */ }
-  let state = null, lastStatus = null, shots = 0, started = false, uploadFailure = null, uploadWaiting = false;
+  let state = null, lastStatus = null, shots = 0, uploadFailure = null, uploadWaiting = false;
   let shotPreviews = Array(SHOT_COUNT).fill(null), activePhoneShotIndex = null, phoneRetakePendingIndex = null;
   let ticketChannel = null, ticketChannelName = '', ticketChannelReady = false, pendingCommands = [];
   let callAlertTimer = null, callAudioContext = null;
@@ -42,7 +42,12 @@
 
   const show = (v) => document.querySelectorAll('[data-view]').forEach((el) => { el.hidden = el.dataset.view !== v; });
   const fail = (m) => { $('#error').textContent = m || ''; $('#error').hidden = !m; };
-  const buzz = (p) => navigator.vibrate && navigator.vibrate(p);
+  const canVibrate = () => typeof navigator.vibrate === 'function'
+    && (!navigator.userActivation || navigator.userActivation.hasBeenActive);
+  const buzz = (p) => {
+    if (!canVibrate()) return;
+    try { navigator.vibrate(p); } catch { /* ignore blocked vibration */ }
+  };
   const termsDialog = $('#terms-dialog');
   const pushToggle = $('#push-toggle');
   const pushStatus = $('#push-status');
@@ -85,22 +90,37 @@
 
   const formatPHP = (cents) => `PHP ${((Number(cents) || 0) / 100).toFixed(2)}`;
 
+  function shouldHidePaymentPanel() {
+    const activeView = document.querySelector('[data-view]:not([hidden])')?.dataset.view || '';
+    return state?.status === 'in_session'
+      || state?.status === 'skipped'
+      || activeView === 'pick'
+      || activeView === 'shoot'
+      || activeView === 'skipped';
+  }
+
   function renderPaymentPanel() {
     const panel = $('#customer-pos-card');
     if (!panel) return;
-    panel.hidden = !me;
-    if (!me) return;
+    const hideCompletely = !me || shouldHidePaymentPanel();
+    panel.hidden = hideCompletely;
+    if (hideCompletely) return;
 
     const status = $('#pos-customer-status');
     const error = $('#pos-customer-error');
+    const controls = panel.querySelector('.pos-customer-controls');
+    const totals = panel.querySelector('.pos-customer-totals');
     const extraPrints = $('#pos-extra-prints');
     const couponCode = $('#pos-coupon-code');
     const updateButton = $('#pos-update-order');
     const receipt = $('#pos-customer-receipt');
+    const isPaid = posOrder?.paymentStatus === 'paid';
     const editable = posOrder?.paymentStatus === 'unpaid'
       && ['waiting', 'called'].includes(state?.status)
       && !posBusy;
 
+    if (controls) controls.hidden = isPaid;
+    if (totals) totals.hidden = isPaid;
     extraPrints.disabled = !editable;
     couponCode.disabled = !editable;
     updateButton.disabled = !editable;
@@ -132,7 +152,7 @@
       ? `${posOrder.couponCode} · -${formatPHP(posOrder.discountCents)}`
       : 'None';
     $('#pos-customer-total').textContent = formatPHP(posOrder.totalCents);
-    if (posOrder.paymentStatus === 'paid') {
+    if (isPaid) {
       status.textContent = 'Payment received. Your receipt is below.';
       receipt.hidden = false;
       $('#pos-customer-receipt-no').textContent = posOrder.receiptNo || '—';
@@ -186,6 +206,9 @@
 
   async function updatePosOrder() {
     if (!me || posBusy || posOrder?.paymentStatus !== 'unpaid') return;
+    const rawPrints = Number.parseInt($('#pos-extra-prints').value, 10);
+    const extraPrints = Number.isFinite(rawPrints) ? Math.max(0, Math.min(10, rawPrints)) : 0;
+    $('#pos-extra-prints').value = String(extraPrints);
     posBusy = true;
     posEditError = '';
     renderPaymentPanel();
@@ -195,8 +218,8 @@
         booth,
         id: me.id,
         token: me.token,
-        extraPrints: $('#pos-extra-prints').value,
-        couponCode: $('#pos-coupon-code').value
+        extraPrints,
+        couponCode: $('#pos-coupon-code').value.trim()
       });
       posOrder = result.order;
       posLoadError = '';
@@ -209,6 +232,7 @@
     }
   }
 
+  $('#pos-extra-prints').addEventListener('change', updatePosOrder);
   $('#pos-update-order').addEventListener('click', updatePosOrder);
 
   function updatePushControls(message) {
@@ -399,11 +423,15 @@
   }
 
   async function refresh() {
-    if (!me) return show('join');
+    if (!me) {
+      show('join');
+      renderPaymentPanel();
+      return;
+    }
     const { data, error } = await sb.rpc('get_ticket', { p_id: me.id, p_token: me.token });
     if (error) return fail('Can’t reach the queue right now. Check your connection — your spot is safe.');
     fail('');
-    if (!data) { forget(); return show('join'); }
+    if (!data) { forget(); show('join'); renderPaymentPanel(); return; }
     state = data;
     updateTicketChannel();
     await refreshPosOrder();
@@ -413,7 +441,6 @@
   function render() {
     const s = state;
     updatePushControls();
-    renderPaymentPanel();
     const changed = s.status !== lastStatus;
     lastStatus = s.status;
     if (changed && s.status === 'in_session') {
@@ -438,7 +465,7 @@
       stopCallAlert();
       if (s.frame_index == null) { if (changed) buildPicker(s.frames || []); show('pick'); }
       else {
-        if (changed) { started = false; setShots(0); }
+        if (changed) setShots(0);
         show('shoot');
       }
     } else if (s.status === 'generating') {
@@ -475,6 +502,8 @@
     } else {
       stopCallAlert();
     }
+
+    renderPaymentPanel();
   }
 
   function unlockCallAudio() {
@@ -519,7 +548,9 @@
   function stopCallAlert() {
     if (callAlertTimer) window.clearInterval(callAlertTimer);
     callAlertTimer = null;
-    if (navigator.vibrate) navigator.vibrate(0);
+    if (canVibrate()) {
+      try { navigator.vibrate(0); } catch { /* ignore blocked vibration */ }
+    }
   }
 
   // ---------- Join ----------
@@ -561,7 +592,7 @@
     }
     closeTicketChannel();
     localStorage.removeItem(KEY);
-    me = null; state = null; lastStatus = null; started = false; shots = 0; uploadFailure = null; uploadWaiting = false;
+    me = null; state = null; lastStatus = null; shots = 0; uploadFailure = null; uploadWaiting = false;
     posOrder = null; posLoadError = ''; posEditError = '';
     updatePushControls();
     renderPaymentPanel();
@@ -569,7 +600,7 @@
     phoneRetakePendingIndex = null;
     renderShotPreviews(shotPreviews);
   }
-  document.querySelectorAll('.js-again').forEach((b) => b.addEventListener('click', () => { forget(); show('join'); }));
+  document.querySelectorAll('.js-again').forEach((b) => b.addEventListener('click', () => { forget(); show('join'); renderPaymentPanel(); }));
 
   // ---------- Frame + filter ----------
   function buildPicker(frames) {
@@ -676,7 +707,7 @@
         ? `Shot ${shots} captured. Continue when you’re ready for shot ${shots + 1}.`
         : 'Tap the button to take shot 1 of 6.';
     $('#shutter').disabled = shots >= SHOT_COUNT && phoneRetakePendingIndex === null;
-    $('#continue').disabled = !started || shots === 0 || shots >= SHOT_COUNT;
+    $('#continue').disabled = shots === 0 || shots >= SHOT_COUNT;
   }
 
   function renderShotPreviews(previews) {
@@ -744,15 +775,10 @@
       $('#shot-label').textContent = `Taking retake of shot ${phoneRetakePendingIndex + 1}…`;
       return;
     }
-    if (!started) {
-      started = true;
-      $('#shot-label').textContent = 'Starting the booth… tap again when you’re ready for shot 1.';
-    } else {
-      $('#shot-label').textContent = `Taking shot ${Math.min(shots + 1, SHOT_COUNT)} of ${SHOT_COUNT}…`;
-    }
+    $('#shot-label').textContent = `Taking shot ${Math.min(shots + 1, SHOT_COUNT)} of ${SHOT_COUNT}…`;
   });
   $('#continue').addEventListener('click', () => {
-    if (started && shots < SHOT_COUNT) {
+    if (shots > 0 && shots < SHOT_COUNT) {
       cmd('continue');
       $('#shot-label').textContent = `Preparing shot ${shots + 1} of ${SHOT_COUNT}…`;
     }

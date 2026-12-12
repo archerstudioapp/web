@@ -153,3 +153,6 @@ input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgb
   .shot-action__card > img { max-height:38vh; }
 }
 @media (prefers-reduced-motion:reduce) { .called-banner__ring, .spin { animation:none; } .flash.go { animation-duration:.01s; } }
+.app:has([data-view="pick"]:not([hidden]), [data-view="shoot"]:not([hidden])) ~ .customer-pos-card {
+  display: none;
+}
