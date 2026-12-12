@@ -40,6 +40,7 @@
   const show = (v) => document.querySelectorAll('[data-view]').forEach((el) => { el.hidden = el.dataset.view !== v; });
   const fail = (m) => { $('#error').textContent = m || ''; $('#error').hidden = !m; };
   const buzz = (p) => navigator.vibrate && navigator.vibrate(p);
+  const termsDialog = $('#terms-dialog');
 
   const channel = sb.channel(`booth:${booth}`)
     .on('broadcast', { event: 'ping' }, () => refresh())
@@ -246,6 +247,10 @@
     unlockCallAudio();
     const name = $('#f-name').value.trim(), section = $('#f-section').value.trim();
     if (!name || !section) return fail('Enter your name and section.');
+    if (!$('#terms-accepted').checked) {
+      $('#terms-accepted').reportValidity();
+      return;
+    }
     $('#join-btn').disabled = true;
     const { data, error } = await sb.rpc('join_queue', { p_booth: booth, p_name: name, p_section: section });
     $('#join-btn').disabled = false;
@@ -255,6 +260,8 @@
     send('joined', {});
     refresh();
   });
+  $('#terms-open').addEventListener('click', () => termsDialog.showModal());
+  $('#terms-close').addEventListener('click', () => termsDialog.close());
   document.addEventListener('pointerdown', unlockCallAudio, { once: true });
 
   function forget() {
@@ -313,7 +320,20 @@
     fl.innerHTML = '';
     FILTERS.forEach(([id, label]) => {
       const b = document.createElement('button');
-      b.className = 'choice'; b.textContent = label; b.setAttribute('aria-pressed', String(id === pick.filter));
+      b.className = 'choice filter-choice';
+      b.dataset.filter = id;
+      b.setAttribute('aria-label', label);
+      b.setAttribute('aria-pressed', String(id === pick.filter));
+      const swatch = document.createElement('span');
+      swatch.className = 'filter-choice__swatch';
+      swatch.setAttribute('aria-hidden', 'true');
+      const selectedIcon = document.createElement('i');
+      selectedIcon.className = 'ri-check-line filter-choice__check';
+      selectedIcon.setAttribute('aria-hidden', 'true');
+      swatch.appendChild(selectedIcon);
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      b.append(swatch, caption);
       b.onclick = () => {
         pick.filter = id;
         fl.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));

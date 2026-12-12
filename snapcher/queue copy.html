@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#ffffff" />
+<title>ArcherStudio — Get in line</title>
+<link rel="icon" type="image/png" href="https://github.com/Accident404/SamahanNgMgabaluga/blob/main/Resources/logo.png?raw=true" />
+<link rel="apple-touch-icon" href="https://github.com/Accident404/SamahanNgMgabaluga/blob/main/Resources/logo.png?raw=true" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" />
+<link rel="stylesheet" href="../css/style.css" />
+<link rel="stylesheet" href="queue.css" />
+</head>
+<body class="page-queue">
+<header class="topbar">
+  <a class="brand" href="#" aria-label="ArcherStudio">
+    <img class="logo" src="https://github.com/Accident404/SamahanNgMgabaluga/blob/main/Resources/logo.png?raw=true" alt="" />
+    <span class="brand__name">ArcherStudio</span>
+  </a>
+  <span class="live">Photobooth</span>
+</header>
+<div class="error" id="error" role="alert" hidden></div>
+
+<main class="app">
+<section data-view="join" hidden>
+  <div class="join-copy">
+    <h2>Get in line.</h2>
+    <p class="muted">Add your name, keep this page open, and we’ll show you when it’s your turn.</p>
+  </div>
+  <form id="join-form" class="join-form">
+    <label for="f-name">Name</label>
+    <input id="f-name" maxlength="40" autocomplete="name" required />
+    <label for="f-section">Section</label>
+    <input id="f-section" maxlength="40" required />
+    <div class="terms-field">
+      <input id="terms-accepted" type="checkbox" aria-label="I agree to the Terms and Conditions" required />
+      <label for="terms-accepted">I agree to the</label>
+      <button type="button" class="terms-link" id="terms-open">Terms and Conditions</button>
+      <span>.</span>
+    </div>
+    <button class="btn" type="submit" id="join-btn"><i class="ri-user-add-line" aria-hidden="true"></i>Join the line</button>
+    <p class="form-note">Keep this page open. Your place is saved on this device.</p>
+  </form>
+</section>
+
+<section data-view="wait" hidden>
+  <p class="state"><span class="live">In the queue</span><span class="muted">Updates live</span></p>
+  <div class="stub">
+    <div class="stub__label">Your queue number</div>
+    <div class="stub__num js-num"></div>
+    <div class="stub__foot"><strong id="ahead" class="queue-position"></strong></div>
+  </div>
+  <div class="queue-status-card">
+    <span class="queue-status-icon" aria-hidden="true"><i class="ri-arrow-up-right-line"></i></span>
+    <div><p id="serving" class="muted"></p><p class="queue-hint">We’ll buzz your phone when it’s your turn.</p></div>
+  </div>
+</section>
+
+<section data-view="called" hidden>
+  <div class="called-banner">
+    <span class="called-banner__ring" aria-hidden="true"></span>
+    <span class="called-banner__eyebrow">Your turn</span>
+    <div class="stub__num js-num"></div>
+    <h2>You’re up!</h2>
+    <p>Head to the booth now. Keep this page open for your photo controls.</p>
+  </div>
+</section>
+
+<section data-view="pick" hidden>
+  <p class="state"><span class="live">Your turn</span><span class="muted">Step 1 of 2</span></p>
+  <h2>Choose your photo style.</h2>
+  <p class="muted">Tap a frame to preview it on the booth display, then pick a filter.</p>
+  <span class="section-label">Frame</span>
+  <div class="choices" id="frame-list"></div>
+  <span class="section-label">Filter</span>
+  <div class="choices choices--row" id="filter-list"></div>
+  <div class="dock"><button class="btn" id="lock-btn" disabled>Use this look</button></div>
+</section>
+
+<section data-view="shoot" hidden>
+  <p class="state"><span class="live">Camera ready</span><span class="muted">Step 2 of 2</span></p>
+  <h2>Look at the big screen.</h2>
+  <p class="muted" id="shot-label">Tap the button to take shot 1 of 6.</p>
+  <div class="counter" id="counter"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+  <div class="shot-preview-grid" id="shot-preview-grid" aria-label="Your photos">
+    <button class="phone-shot-preview" type="button" data-shot-preview="0" aria-label="Shot 1" disabled><span>1</span></button>
+    <button class="phone-shot-preview" type="button" data-shot-preview="1" aria-label="Shot 2" disabled><span>2</span></button>
+    <button class="phone-shot-preview" type="button" data-shot-preview="2" aria-label="Shot 3" disabled><span>3</span></button>
+    <button class="phone-shot-preview" type="button" data-shot-preview="3" aria-label="Shot 4" disabled><span>4</span></button>
+    <button class="phone-shot-preview" type="button" data-shot-preview="4" aria-label="Shot 5" disabled><span>5</span></button>
+    <button class="phone-shot-preview" type="button" data-shot-preview="5" aria-label="Shot 6" disabled><span>6</span></button>
+  </div>
+  <button class="shutter" id="shutter" aria-label="Take photo"><i class="ri-camera-line" aria-hidden="true"></i></button>
+  <div class="dock pair">
+    <button class="btn" id="continue"><i class="ri-arrow-right-line" aria-hidden="true"></i>Continue</button>
+  </div>
+</section>
+
+<section data-view="gen" hidden>
+  <div class="upload-mark" role="status" aria-label="Saving photos"><div class="spin"></div></div>
+  <h2 id="gen-title">Saving your photos</h2>
+  <p class="muted" id="gen-message">Saving securely to ArcherStudio. This can take a moment.</p>
+  <button class="btn btn--ghost js-again" id="upload-requeue" hidden><i class="ri-refresh-line" aria-hidden="true"></i>Try again</button>
+</section>
+
+<section data-view="done" hidden>
+  <h2>Your photos are ready.</h2>
+  <p class="muted">Keep this code to find your photos.</p>
+  <span class="section-label">Photo code</span>
+  <div class="code" id="photo-access-code"></div>
+  <div class="links">
+    <a class="btn" id="open-photos" target="_blank" rel="noopener"><i class="ri-image-line" aria-hidden="true"></i>Open photos</a>
+    <button class="btn btn--ghost" id="copy-url" type="button"><i class="ri-link" aria-hidden="true"></i>Copy photo link</button>
+    <button class="btn btn--ghost js-again">Join the line again</button>
+  </div>
+</section>
+
+<section data-view="skipped" hidden>
+  <p class="state"><span class="live">Queue update</span></p>
+  <h2>We missed you.</h2>
+  <p>We called number <strong class="js-num"></strong> but couldn’t find you, so we moved to the next person.</p>
+  <button class="btn js-again">Get a new number</button>
+</section>
+
+</main>
+
+<dialog class="terms-dialog" id="terms-dialog" aria-labelledby="terms-title">
+  <div class="terms-dialog__content">
+    <h2 id="terms-title">Terms and Conditions</h2>
+    <p>Provide your name and section so the booth attendant can manage the queue and call your turn. Keep this page open to receive queue updates.</p>
+    <p>If you continue with a photo session, the booth camera will capture your photos. The booth saves the finished photo strip and GIF and provides access through a photo code.</p>
+    <p>Only enter your own information. Ask the booth attendant if you have questions before joining.</p>
+    <button class="btn btn--ghost" id="terms-close" type="button">Close</button>
+  </div>
+</dialog>
+
+<dialog class="shot-action" id="phone-shot-action" aria-labelledby="phone-shot-action-title">
+  <div class="shot-action__card">
+    <img id="phone-shot-action-image" alt="" />
+    <div class="shot-action__body">
+      <p class="eyebrow" id="phone-shot-action-number"></p>
+      <h2 id="phone-shot-action-title">Photo options</h2>
+      <button class="btn" id="phone-shot-action-retake" type="button"><i class="ri-refresh-line" aria-hidden="true"></i>Retake this photo</button>
+      <button class="btn btn--ghost" id="phone-shot-action-close" type="button"><i class="ri-close-line" aria-hidden="true"></i>Close</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="flash" id="flash"></div>
+
+<script src="../js/frameStyles.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../js/supabase-config.js"></script>
+<script src="queue.js"></script>
+</body>
+</html>
