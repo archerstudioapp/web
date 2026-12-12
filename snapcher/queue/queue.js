@@ -1,0 +1,483 @@
+/* ArcherStudio — customer phone page.
+ * Uses Supabase for queue state, ticket-scoped booth actions, and small photo
+ * previews; full-size photo files use the booth's existing upload path.
+ * Reads: get_ticket RPC (polled + refreshed on "ping" broadcasts from the booth).
+ * Writes: join_queue / choose_frame RPCs, and "cmd" broadcasts to the booth. */
+(() => {
+  const cfg = window.ARCHER_SUPABASE;
+  const sb = supabase.createClient(cfg.url, cfg.anonKey);
+  const booth = new URLSearchParams(location.search).get('booth') || cfg.boothId;
+  const KEY = `archer-ticket-${booth}`;
+  const SHOT_COUNT = 6;
+  const FILTERS = [
+    ['none', 'Original'],
+    ['classicBlack', 'Classic black'],
+    ['blackAndWhite', 'Black & white'],
+    ['sepia', 'Sepia'],
+    ['nostalgic', 'Nostalgic'],
+    ['vintageFilm', 'Vintage film'],
+    ['noir', 'Noir'],
+    ['fadedPastel', 'Faded pastel'],
+    ['goldenHour', 'Golden hour'],
+    ['coolBlue', 'Cool blue']
+  ];
+  const $ = (s) => document.querySelector(s);
+  const formatTicket = (ticket) => {
+    const value = Number(String(ticket ?? '').replace(/^#/, ''));
+    return Number.isInteger(value) && value >= 1 && value <= 9999
+      ? String(value).padStart(4, '0')
+      : String(ticket ?? '—');
+  };
+
+  let me = null;
+  try { me = JSON.parse(localStorage.getItem(KEY)); } catch { /* fresh visitor */ }
+  let state = null, lastStatus = null, shots = 0, started = false, uploadFailure = null, uploadWaiting = false;
+  let shotPreviews = Array(SHOT_COUNT).fill(null), activePhoneShotIndex = null, phoneRetakePendingIndex = null;
+  let ticketChannel = null, ticketChannelName = '', ticketChannelReady = false, pendingCommands = [];
+  let callAlertTimer = null, callAudioContext = null;
+  const pick = { frame: null, filter: 'none' };
+
+  const show = (v) => document.querySelectorAll('[data-view]').forEach((el) => { el.hidden = el.dataset.view !== v; });
+  const fail = (m) => { $('#error').textContent = m || ''; $('#error').hidden = !m; };
+  const buzz = (p) => navigator.vibrate && navigator.vibrate(p);
+  const termsDialog = $('#terms-dialog');
+
+  const channel = sb.channel(`booth:${booth}`)
+    .on('broadcast', { event: 'ping' }, () => refresh())
+    .subscribe();
+  const send = (event, payload) => channel.send({ type: 'broadcast', event, payload });
+  const cmd = (action, data = {}) => {
+    if (!me) return;
+    const payload = { id: me.id, token: me.token, action, data };
+    if (!ticketChannel || !ticketChannelReady) {
+      pendingCommands.push(payload);
+      return;
+    }
+    sendTicketCommand(payload);
+  };
+
+  function sendTicketCommand(payload) {
+    ticketChannel.send({ type: 'broadcast', event: 'cmd', payload }).then((status) => {
+      if (status !== 'ok') console.error('Could not send a booth action:', status);
+    });
+  }
+
+  function closeTicketChannel() {
+    if (ticketChannel) sb.removeChannel(ticketChannel);
+    ticketChannel = null;
+    ticketChannelName = '';
+    ticketChannelReady = false;
+    pendingCommands = [];
+  }
+
+  function updateTicketChannel() {
+    if (!me || state?.status !== 'in_session') {
+      closeTicketChannel();
+      return;
+    }
+    const name = `booth:${booth}:ticket:${me.id}:${me.token}`;
+    if (name === ticketChannelName) return;
+    closeTicketChannel();
+    ticketChannelName = name;
+    const scoped = sb.channel(name)
+      .on('broadcast', { event: 'capture-progress' }, ({ payload }) => {
+        if (!me || payload.id !== me.id) return;
+        if (phoneRetakePendingIndex !== null && payload.previewIndex === phoneRetakePendingIndex) {
+          phoneRetakePendingIndex = null;
+        }
+        setShots(payload.shot);
+        if (Array.isArray(payload.previews)) renderShotPreviews(payload.previews);
+        if (payload.shot > 0) flashPage();
+      })
+      .on('broadcast', { event: 'retake-ready' }, ({ payload }) => {
+        if (!me || payload.id !== me.id || !Number.isInteger(payload.shot)) return;
+        phoneRetakePendingIndex = payload.shot;
+        $('#shutter').disabled = false;
+        $('#shot-label').textContent = `Tap the shutter to retake shot ${payload.shot + 1}.`;
+      })
+      .on('broadcast', { event: 'upload-status' }, ({ payload }) => {
+        if (!me || payload.id !== me.id) return;
+        if (payload.state === 'error') {
+          uploadFailure = 'We couldn’t save your photos. Please ask the booth attendant for help.';
+        } else {
+          uploadWaiting = payload.state === 'offline-queued';
+        }
+        if (state) render();
+      });
+    ticketChannel = scoped;
+    scoped.subscribe((status) => {
+      if (ticketChannel !== scoped) return;
+      if (status === 'SUBSCRIBED') {
+        ticketChannelReady = true;
+        pendingCommands.splice(0).forEach(sendTicketCommand);
+        cmd('previews');
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        ticketChannelReady = false;
+        ticketChannelName = '';
+        sb.removeChannel(scoped);
+        fail('Your photos are not showing yet. Please ask the attendant for help.');
+      }
+    });
+  }
+
+  async function refresh() {
+    if (!me) return show('join');
+    const { data, error } = await sb.rpc('get_ticket', { p_id: me.id, p_token: me.token });
+    if (error) return fail('Can’t reach the queue right now. Check your connection — your spot is safe.');
+    fail('');
+    if (!data) { forget(); return show('join'); }
+    state = data;
+    updateTicketChannel();
+    render();
+  }
+
+  function render() {
+    const s = state;
+    const changed = s.status !== lastStatus;
+    lastStatus = s.status;
+    if (changed && s.status === 'in_session') {
+      shotPreviews = Array(SHOT_COUNT).fill(null);
+      phoneRetakePendingIndex = null;
+      renderShotPreviews(shotPreviews);
+    }
+    if (s.status !== 'called') stopCallAlert();
+    document.querySelectorAll('.js-num').forEach((el) => { el.textContent = formatTicket(s.ticket); });
+
+    if (s.status === 'waiting') {
+      const ahead = Math.max(0, Number(s.ahead) || 0);
+      $('#ahead').textContent = ahead === 0
+        ? 'You’re next · queue position #0001'
+        : `${ahead} ${ahead === 1 ? 'person' : 'people'} ahead · queue position #${formatTicket(ahead + 1)}`;
+      $('#serving').textContent = s.serving ? `Now serving #${formatTicket(s.serving)}` : 'The booth is free.';
+      show('wait');
+    } else if (s.status === 'called') {
+      if (changed) startCallAlert();
+      show('called');
+    } else if (s.status === 'in_session') {
+      stopCallAlert();
+      if (s.frame_index == null) { if (changed) buildPicker(s.frames || []); show('pick'); }
+      else {
+        if (changed) { started = false; setShots(0); }
+        show('shoot');
+      }
+    } else if (s.status === 'generating') {
+      stopCallAlert();
+      const error = uploadFailure;
+      const failed = !!error;
+      $('#gen-title').textContent = failed ? 'Photos need attention' : 'Saving your photos';
+      $('#gen-message').textContent = failed
+        ? `${error} You can join the line again to try once more.`
+        : uploadWaiting
+          ? 'Your photos are saved here. We’ll try again when the connection returns.'
+          : 'Saving your photos. We’ll show the link here when they’re ready.';
+      $('#upload-requeue').hidden = !failed;
+      show('gen');
+    } else if (s.status === 'done') {
+      if (changed) buzz([80, 60, 80]);
+      uploadFailure = null;
+      uploadWaiting = false;
+      stopCallAlert();
+      $('#photo-access-code').textContent = s.access_code || '—';
+      $('#open-photos').href = s.png_url || '#';
+      $('#open-photos').setAttribute('aria-disabled', String(!s.png_url));
+      show('done');
+    } else if (s.status === 'skipped') {
+      stopCallAlert();
+      if (uploadFailure) {
+        $('#gen-title').textContent = 'Photos need attention';
+        $('#gen-message').textContent = `${uploadFailure} You can join the line again to try once more.`;
+        $('#upload-requeue').hidden = false;
+        show('gen');
+      } else {
+        show('skipped');
+      }
+    } else {
+      stopCallAlert();
+    }
+  }
+
+  function unlockCallAudio() {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass || callAudioContext) return;
+    callAudioContext = new AudioContextClass();
+    callAudioContext.resume().catch((error) => console.warn('Call alert audio is unavailable:', error));
+  }
+
+  function playCallTone() {
+    if (!callAudioContext || callAudioContext.state !== 'running') return;
+    const now = callAudioContext.currentTime;
+    [880, 660].forEach((frequency, index) => {
+      const start = now + index * 0.28;
+      const oscillator = callAudioContext.createOscillator();
+      const gain = callAudioContext.createGain();
+      oscillator.frequency.value = frequency;
+      oscillator.connect(gain);
+      gain.connect(callAudioContext.destination);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.16, start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+      oscillator.start(start);
+      oscillator.stop(start + 0.23);
+    });
+  }
+
+  function notifyCalled() {
+    buzz([350, 160, 350, 160, 650]);
+    playCallTone();
+  }
+
+  function startCallAlert() {
+    stopCallAlert();
+    notifyCalled();
+    callAlertTimer = window.setInterval(() => {
+      if (state?.status === 'called') notifyCalled();
+      else stopCallAlert();
+    }, 3500);
+  }
+
+  function stopCallAlert() {
+    if (callAlertTimer) window.clearInterval(callAlertTimer);
+    callAlertTimer = null;
+    if (navigator.vibrate) navigator.vibrate(0);
+  }
+
+  // ---------- Join ----------
+  $('#join-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    unlockCallAudio();
+    const name = $('#f-name').value.trim(), section = $('#f-section').value.trim();
+    if (!name || !section) return fail('Enter your name and section.');
+    if (!$('#terms-accepted').checked) {
+      $('#terms-accepted').reportValidity();
+      return;
+    }
+    $('#join-btn').disabled = true;
+    const { data, error } = await sb.rpc('join_queue', { p_booth: booth, p_name: name, p_section: section });
+    $('#join-btn').disabled = false;
+    if (error || !data?.[0]) return fail('Couldn’t get a number. Try again in a moment.');
+    me = { id: data[0].id, token: data[0].token };
+    localStorage.setItem(KEY, JSON.stringify(me));
+    send('joined', {});
+    refresh();
+  });
+  $('#terms-open').addEventListener('click', () => termsDialog.showModal());
+  $('#terms-close').addEventListener('click', () => termsDialog.close());
+  document.addEventListener('pointerdown', unlockCallAudio, { once: true });
+
+  function forget() {
+    closeTicketChannel();
+    localStorage.removeItem(KEY);
+    me = null; state = null; lastStatus = null; started = false; shots = 0; uploadFailure = null; uploadWaiting = false;
+    shotPreviews = Array(SHOT_COUNT).fill(null);
+    phoneRetakePendingIndex = null;
+    renderShotPreviews(shotPreviews);
+  }
+  document.querySelectorAll('.js-again').forEach((b) => b.addEventListener('click', () => { forget(); show('join'); }));
+
+  // ---------- Frame + filter ----------
+  function buildPicker(frames) {
+    pick.frame = null;
+    const list = $('#frame-list');
+    list.innerHTML = '';
+    (frames.length ? frames : ['Booth default']).forEach((frame, i) => {
+      const b = document.createElement('button');
+      const frameData = typeof frame === 'string' ? { name: frame } : frame;
+      const name = frameData.name || `Frame ${i + 1}`;
+      b.className = 'choice frame-choice'; b.setAttribute('aria-pressed', 'false');
+      const preview = document.createElement('span');
+      preview.className = 'frame-choice__preview';
+      preview.setAttribute('aria-hidden', 'true');
+      const previewImage = document.createElement('img');
+      preview.appendChild(previewImage);
+      if (frameData.preview) previewImage.src = frameData.preview;
+      else {
+        const definition = window.ArcherFrames?.FRAMES.find((item) => item.name === name);
+        if (definition) {
+          renderFramePreview(previewImage, definition.id).catch((error) => {
+            console.error('Could not render queue frame preview:', error);
+            previewImage.remove();
+            preview.classList.add('frame-choice__placeholder');
+          });
+        } else {
+          previewImage.remove();
+          preview.classList.add('frame-choice__placeholder');
+        }
+      }
+      b.appendChild(preview);
+      const title = document.createElement('span');
+      title.className = 'frame-choice__name';
+      title.textContent = name;
+      b.appendChild(title);
+      b.onclick = () => {
+        pick.frame = i;
+        list.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
+        $('#lock-btn').disabled = false;
+        cmd('preview', { index: i }); // live preview on the display
+      };
+      list.appendChild(b);
+    });
+    const fl = $('#filter-list');
+    fl.innerHTML = '';
+    FILTERS.forEach(([id, label]) => {
+      const b = document.createElement('button');
+      b.className = 'choice filter-choice';
+      b.dataset.filter = id;
+      b.setAttribute('aria-label', label);
+      b.setAttribute('aria-pressed', String(id === pick.filter));
+      const swatch = document.createElement('span');
+      swatch.className = 'filter-choice__swatch';
+      swatch.setAttribute('aria-hidden', 'true');
+      const selectedIcon = document.createElement('i');
+      selectedIcon.className = 'ri-check-line filter-choice__check';
+      selectedIcon.setAttribute('aria-hidden', 'true');
+      swatch.appendChild(selectedIcon);
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      b.append(swatch, caption);
+      b.onclick = () => {
+        pick.filter = id;
+        fl.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
+        cmd('filter', { filter: id });
+      };
+      fl.appendChild(b);
+    });
+    $('#lock-btn').disabled = true;
+  }
+
+  async function renderFramePreview(img, frameId) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 180;
+    canvas.height = 540;
+    const ctx = canvas.getContext('2d');
+    await ArcherFrames.drawBackground(ctx, frameId, canvas.width, canvas.height);
+    const placeholder = ArcherFrames.getPlaceholderImage();
+    for (let i = 0; i < 4; i++) {
+      ArcherFrames.drawSlot(ctx, frameId, i, placeholder, canvas.width, canvas.height);
+    }
+    await ArcherFrames.drawOverlay(ctx, frameId, canvas.width, canvas.height);
+    img.src = canvas.toDataURL('image/jpeg', 0.65);
+  }
+
+  $('#lock-btn').addEventListener('click', async () => {
+    if (pick.frame == null) return;
+    $('#lock-btn').disabled = true;
+    const { error } = await sb.rpc('choose_frame', { p_id: me.id, p_token: me.token, p_frame: pick.frame, p_filter: pick.filter });
+    if (error) { $('#lock-btn').disabled = false; return fail('Couldn’t save your choice. Tap again.'); }
+    cmd('frame', { index: pick.frame, filter: pick.filter });
+    state.frame_index = pick.frame;
+    lastStatus = null; // force shoot-view reset
+    render();
+  });
+
+  // ---------- Shooting ----------
+  function setShots(n) {
+    shots = Math.max(0, Math.min(SHOT_COUNT, n));
+    document.querySelectorAll('#counter span').forEach((s, i) => s.classList.toggle('on', i < shots));
+    $('#shot-label').textContent = shots >= SHOT_COUNT
+      ? 'Tap any photo to retake it.'
+      : shots > 0
+        ? `Shot ${shots} captured. Continue when you’re ready for shot ${shots + 1}.`
+        : 'Tap the button to take shot 1 of 6.';
+    $('#shutter').disabled = shots >= SHOT_COUNT && phoneRetakePendingIndex === null;
+    $('#continue').disabled = !started || shots === 0 || shots >= SHOT_COUNT;
+  }
+
+  function renderShotPreviews(previews) {
+    shotPreviews = Array.from({ length: SHOT_COUNT }, (_, index) => {
+      const preview = previews[index];
+      return typeof preview === 'string'
+        && preview.startsWith('data:image/jpeg;base64,')
+        && preview.length <= 24000
+        ? preview
+        : null;
+    });
+    document.querySelectorAll('[data-shot-preview]').forEach((button) => {
+      const index = Number(button.dataset.shotPreview);
+      const preview = shotPreviews[index];
+      let image = button.querySelector('img');
+      if (!preview) {
+        image?.remove();
+        button.classList.remove('has-photo');
+        button.disabled = true;
+        return;
+      }
+      if (!image) {
+        image = document.createElement('img');
+        image.alt = '';
+        button.appendChild(image);
+      }
+      image.src = preview;
+      button.classList.add('has-photo');
+      button.disabled = false;
+    });
+  }
+
+  function openPhoneShotAction(index) {
+    const preview = shotPreviews[index];
+    if (!preview) return;
+    activePhoneShotIndex = index;
+    $('#phone-shot-action-image').src = preview;
+    $('#phone-shot-action-image').alt = `Shot ${index + 1}`;
+    $('#phone-shot-action-number').textContent = `Shot ${index + 1}`;
+    $('#phone-shot-action').showModal();
+  }
+
+  document.querySelectorAll('[data-shot-preview]').forEach((button) => {
+    button.addEventListener('click', () => openPhoneShotAction(Number(button.dataset.shotPreview)));
+  });
+  $('#phone-shot-action-retake').addEventListener('click', () => {
+    if (activePhoneShotIndex === null) return;
+    const shotIndex = activePhoneShotIndex;
+    cmd('retakeShot', { index: shotIndex });
+    $('#phone-shot-action').close();
+    $('#shot-label').textContent = `Retaking shot ${shotIndex + 1} on the booth display.`;
+  });
+  $('#phone-shot-action-close').addEventListener('click', () => $('#phone-shot-action').close());
+  $('#phone-shot-action').addEventListener('close', () => { activePhoneShotIndex = null; });
+
+  function flashPage() {
+    const f = $('#flash');
+    f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+  }
+  $('#shutter').addEventListener('click', () => {
+    buzz(40);
+    cmd('shoot');
+    if (phoneRetakePendingIndex !== null) {
+      $('#shutter').disabled = true;
+      $('#shot-label').textContent = `Taking retake of shot ${phoneRetakePendingIndex + 1}…`;
+      return;
+    }
+    if (!started) {
+      started = true;
+      $('#shot-label').textContent = 'Starting the booth… tap again when you’re ready for shot 1.';
+    } else {
+      $('#shot-label').textContent = `Taking shot ${Math.min(shots + 1, SHOT_COUNT)} of ${SHOT_COUNT}…`;
+    }
+  });
+  $('#continue').addEventListener('click', () => {
+    if (started && shots < SHOT_COUNT) {
+      cmd('continue');
+      $('#shot-label').textContent = `Preparing shot ${shots + 1} of ${SHOT_COUNT}…`;
+    }
+  });
+  $('#copy-url').addEventListener('click', async () => {
+    if (!state?.png_url) return fail('Your photo link is not ready yet.');
+    try {
+      await navigator.clipboard.writeText(state.png_url);
+      $('#copy-url').textContent = 'Copied!';
+      setTimeout(() => { $('#copy-url').textContent = 'Copy photo link'; }, 1800);
+    } catch (error) {
+      console.error('Could not copy the photo link:', error);
+      fail('Could not copy the link. Open your photos to share them instead.');
+    }
+  });
+
+  refresh();
+  setInterval(() => { if (!state || state.status !== 'done' || !state.png_url) refresh(); }, 4000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      if (state?.status === 'called') notifyCalled();
+      refresh();
+    }
+  });
+})();
