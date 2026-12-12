@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1800" viewBox="0 0 600 1800">
+  <rect x="14" y="14" width="572" height="1772" rx="18" fill="none" stroke="#111111" stroke-width="2" opacity="0.7"/>
+  
+  <text x="300.0" y="46" text-anchor="middle" font-family="Helvetica, Arial, sans-serif"
+        font-size="15" letter-spacing="4" fill="#111111">MONOCHROME</text>
+  <path d="M 68.0 66.0 L 54.0 66.0 L 54.0 80.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 532.0 66.0 L 546.0 66.0 L 546.0 80.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 68.0 402.0 L 54.0 402.0 L 54.0 388.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 532.0 402.0 L 546.0 402.0 L 546.0 388.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 68.0 426.0 L 54.0 426.0 L 54.0 440.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 532.0 426.0 L 546.0 426.0 L 546.0 440.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 68.0 762.0 L 54.0 762.0 L 54.0 748.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 532.0 762.0 L 546.0 762.0 L 546.0 748.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 68.0 786.0 L 54.0 786.0 L 54.0 800.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 532.0 786.0 L 546.0 786.0 L 546.0 800.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 68.0 1122.0 L 54.0 1122.0 L 54.0 1108.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 532.0 1122.0 L 546.0 1122.0 L 546.0 1108.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 68.0 1146.0 L 54.0 1146.0 L 54.0 1160.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 532.0 1146.0 L 546.0 1146.0 L 546.0 1160.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 68.0 1482.0 L 54.0 1482.0 L 54.0 1468.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <path d="M 532.0 1482.0 L 546.0 1482.0 L 546.0 1468.0" stroke="#111111" stroke-width="1.5" fill="none" opacity="0.5"/>
+  <rect x="0" y="1476" width="600" height="324" fill="#111111" opacity="0.92"/>
+  <text x="300.0" y="1604.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif"
+        font-size="46" font-weight="700" letter-spacing="3" fill="#ffffff">BLACK</text>
+  <text x="300.0" y="1640.0" text-anchor="middle" font-family="Helvetica, Arial, sans-serif"
+        font-size="18" letter-spacing="5" fill="#ffffff" opacity="0.85">&amp;  W H I T E</text>
+  <line x1="240.0" y1="1640.0" x2="360.0" y2="1640.0" stroke="#ffffff" stroke-width="1.5" opacity="0.6"/>
+</svg>

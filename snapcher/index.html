@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>ArcherStudio Photos</title>
+  <style>
+    html, body, iframe {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      border: 0;
+    }
+
+    body {
+      overflow: hidden;
+    }
+
+    iframe {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <iframe id="photo-viewer" title="ArcherStudio photos" allowfullscreen></iframe>
+  <script>
+    const viewerUrl = new URL('https://script.google.com/macros/s/AKfycbxdO7bEUydxqghEY7YpceUCT7fb2bVp-G0VX4fRk93Ej2hUJSEhAG46m5eDEr2uguw/exec');
+    const code = new URLSearchParams(window.location.search).get('code');
+    if (code) viewerUrl.searchParams.set('code', code);
+    document.getElementById('photo-viewer').src = viewerUrl.toString();
+  </script>
+</body>
+</html>
