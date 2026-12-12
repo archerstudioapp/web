@@ -664,13 +664,27 @@
     pick.frame = null;
     const list = $('#frame-list');
     list.innerHTML = '';
-    (frames.length ? frames : ['Booth default']).forEach((frame, i) => {
+    const choices = ArcherFrames.FRAMES.length
+      ? (frames.length ? frames : ['Booth default'])
+      : [];
+    if (choices.length === 0) {
+      const emptyState = document.createElement('p');
+      emptyState.className = 'muted';
+      emptyState.textContent = 'No frames are available yet. Please ask staff to create one before continuing.';
+      list.appendChild(emptyState);
+    }
+    choices.forEach((frame, i) => {
       const b = document.createElement('button');
       const frameData = typeof frame === 'string' ? { name: frame } : frame;
       const name = frameData.name || `Frame ${i + 1}`;
       const frameDefinition = ArcherFrames.FRAMES.find((item) => item.name === name);
       const photoCount = frameDefinition?.slots.length;
-      const photoLabel = photoCount ? `${photoCount} photo${photoCount === 1 ? '' : 's'}` : '';
+      const formatLabel = frameDefinition
+        ? ArcherFrames.getFrameFormat(frameDefinition.id) === '4r' ? 'full 4R print' : '2×6 strip'
+        : '';
+      const photoLabel = photoCount
+        ? `${photoCount} photo${photoCount === 1 ? '' : 's'} · ${formatLabel}`
+        : '';
       b.className = 'choice frame-choice'; b.setAttribute('aria-pressed', 'false');
       if (photoCount) b.setAttribute('aria-label', `${name}, ${photoLabel}`);
       const preview = document.createElement('span');
@@ -740,13 +754,13 @@
   }
 
   async function renderFramePreview(img, frameId) {
+    const frame = ArcherFrames.getFrame(frameId);
     const canvas = document.createElement('canvas');
-    canvas.width = 180;
     canvas.height = 540;
+    canvas.width = ArcherFrames.getFrameFormat(frameId) === '4r' ? 360 : 180;
     const ctx = canvas.getContext('2d');
     await ArcherFrames.drawBackground(ctx, frameId, canvas.width, canvas.height);
     const placeholder = ArcherFrames.getPlaceholderImage();
-    const frame = ArcherFrames.getFrame(frameId);
     for (let i = 0; i < frame.slots.length; i++) {
       ArcherFrames.drawSlot(ctx, frameId, i, placeholder, canvas.width, canvas.height);
     }
@@ -770,7 +784,7 @@
     shots = Math.max(0, Math.min(SHOT_COUNT, n));
     document.querySelectorAll('#counter span').forEach((s, i) => s.classList.toggle('on', i < shots));
     $('#shot-label').textContent = shots >= SHOT_COUNT
-      ? 'Select photos for your strip below. Use refresh to retake.'
+      ? 'Select photos for your print below. Use refresh to retake.'
       : shots > 0
         ? `Shot ${shots} captured. Continue when you’re ready for shot ${shots + 1}.`
         : 'Tap the button to take shot 1 of 6.';
@@ -885,9 +899,9 @@
     if (phoneSelectionSubmitted) {
       status.textContent = 'Your selection was sent to the display.';
     } else if (!requiredCount) {
-      status.textContent = 'Choose a frame first to see how many photos go in the strip.';
+      status.textContent = 'Choose a frame first to see how many photos go in the print.';
     } else {
-      status.textContent = `Select ${requiredCount} photos for your strip · ${selectedCount} of ${requiredCount} selected.`;
+      status.textContent = `Select ${requiredCount} photos for your print · ${selectedCount} of ${requiredCount} selected.`;
     }
     useButton.hidden = shots < SHOT_COUNT;
     useButton.textContent = requiredCount

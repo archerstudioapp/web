@@ -14,11 +14,16 @@
       const basePricePHP = Number(source.basePricePHP);
       const divisor = Number(source.extraPrintPriceDivisor);
       const defaultPrintCopies = Number(source.defaultPrintCopies);
+      const default4rPrintCopies = source.default4rPrintCopies == null
+        ? 1
+        : Number(source.default4rPrintCopies);
       const maxExtraPrints = Number(source.maxExtraPrints);
 
       if (!Number.isFinite(basePricePHP) || basePricePHP <= 0
         || !Number.isFinite(divisor) || divisor <= 0
         || !Number.isInteger(defaultPrintCopies) || defaultPrintCopies < 1
+        || !Number.isInteger(default4rPrintCopies) || default4rPrintCopies < 1
+        || default4rPrintCopies > 10
         || !Number.isInteger(maxExtraPrints) || maxExtraPrints < 0 || maxExtraPrints > 10
         || source.currency !== 'PHP'
         || source.extraPrintRounding !== 'nearest-whole-peso') {
@@ -49,6 +54,9 @@
       });
       document.querySelectorAll('[data-pricing="default-copies"]').forEach((element) => {
         element.textContent = String(defaultPrintCopies);
+      });
+      document.querySelectorAll('[data-pricing="default-4r-copies"]').forEach((element) => {
+        element.textContent = String(default4rPrintCopies);
       });
       document.querySelectorAll('[data-pricing-max="extraPrints"]').forEach((element) => {
         element.max = String(maxExtraPrints);

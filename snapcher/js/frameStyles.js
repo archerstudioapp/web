@@ -1,9 +1,7 @@
 /**
 * frameStyles.js
 * ------------------------------------------------
-* Card shape: 2in x 6in (1:3) — the industry-standard physical photobooth
-* strip size, with a dedicated TITLE band up top and a LOGO/caption band
-* at the bottom, so branding never crowds the photos.
+* Card shapes: 2in x 6in (1:3) strips and 4in x 6in (2:3) full 4R prints.
 *
 * Each frame can have two customizable image layers:
 * Main Background — optional public/frames/<id>/background.svg
@@ -24,15 +22,12 @@
 * Reuse one of the FILTERS presets below, combine your own, or omit it
 * for 'none'. See FILTERS for ready-made looks (classicBlack, sepia, ...).
 *
-* To make your own frame: duplicate a folder under public/frames/, drop in
-* your own background/overlay art (any image format, same 1:3 aspect,
-* e.g. 600x1800 or 1200x3600), add a FRAMES entry, and set `slots` —
-* use slotsWith(styles, count) to generate a 1–6 slot layout with shared
-* geometry and per-slot border/rotation overrides.
+* Built-in presets are intentionally empty. Create and save frames in the
+* Layout Maker; definitions and artwork load through the shared registry.
 */
 (function (global) {
   const REF_W = 600;
-  const REF_H = 1800; // 600 x 1800 = 1:3 = 2in x 6in
+  const REF_H = 1800;
   // Shared geometry: Pushed up to the top, thicker side margins,
   // leaving the bottom ~18% completely open for branding.
   function slotLayout(count) {
@@ -71,136 +66,53 @@
     goldenHour: 'sepia(0.25) saturate(1.4) brightness(1.05) hue-rotate(-10deg)',
     coolBlue: 'saturate(1.1) brightness(1.02) hue-rotate(8deg) contrast(1.05)'
   };
-  const FRAMES = [
-    {
-      id: 'pink',
-      name: 'Classic Pink',
-      description: 'Simpler the better',
-      background: 'frames/PINK/background.svg',
-      overlay: 'frames/BTS/overlay.svg',
-      captionColor: '#000000',
-      slots: slotsWith([
-        { rotate: 0, border: true, radius: false, borderColor: '#000000', borderWidth: 0.0117 }
-      ])
-    },
-    {
-      id: 'blue',
-      name: 'Classic Blue',
-      description: 'Simpler the better',
-      background: 'frames/BLUE/background.svg',
-      overlay: 'frames/BTS/overlay.svg',
-      captionColor: '#000000',
-      slots: slotsWith([
-        { rotate: 0, border: true, radius: false, borderColor: '#000000', borderWidth: 0.0117 }
-      ])
-    },
-    {
-      id: 'classic-black',
-      name: 'FILM',
-      description: 'ArcherStudio Film Classics',
-      background: 'frames/CLASSIC_BLACK/background.svg',
-      overlay: 'frames/CLASSIC_BLACK/overlay.svg',
-      captionColor: '#f2e9d2',
-      filter: FILTERS.classicBlack,
-      slots: slotsWith([
-        { rotate: 0, border: true, radius: false, borderColor: '#1e1e1e', borderWidth: 0.01 }
-      ], 3)
-    },
-    {
-      id: 'black-white',
-      name: 'Brat',
-      description: 'Party people spottedz...',
-      background: 'frames/BLACK_WHITE/background.svg',
-      overlay: 'frames/BTS/overlay.svg',
-      captionColor: '#111111',
-      slots: slotsWith([
-        { rotate: 0, border: true, radius: false, borderColor: '#111111', borderWidth: 0.008 }
-      ])
-    },
-    {
-      id: 'sepia-tone',
-      name: 'Sepia',
-      description: 'Warm, old-photograph tone',
-      background: 'frames/SEPIA/background.svg',
-      overlay: 'frames/SEPIA/overlay.svg',
-      captionColor: '#3c2a1a',
-      filter: FILTERS.sepia,
-      slots: slotsWith([
-        { rotate: 0, border: true, radius: false, borderColor: '#111111', borderWidth: 0.008 }
-      ])
-    },
-    {
-      id: 'contact',
-      name: 'Back to School',
-      description: 'Welcome Back All students!',
-      background: 'frames/BTS/background.svg',
-      overlay: 'frames/BTS/overlay.svg',
-      captionColor: '#000000',
-      slots: slotsWith([
-        { rotate: 0, border: true, radius: true, borderColor: '#fff', borderWidth: 0.0117 }
-      ])
-    },
-    {
-      id: 'darkroom',
-      name: 'BTLED',
-      description: 'URSC BTLED 2026-2027',
-      background: 'frames/BTLED/background.svg',
-      overlay: 'frames/BTLED/overlay.svg',
-      captionColor: '#f7f6f2',
-      slots: slotsWith([
-        { rotate: 0, border: true, radius: true, borderColor: '#fff', borderWidth: 0.0117 }
-      ])
-    },
-    {
-      id: 'typewriter',
-      name: 'CUTE',
-      description: 'CUTENESS OVERLOAD!',
-      background: 'frames/CUTE/background.svg',
-      overlay: 'frames/CUTE/overlay.svg',
-      captionColor: '#000000',
-      slots: slotsWith([
-        { rotate: 0, border: true, radius: true, borderColor: '#fff', borderWidth: 0.0117 }
-      ])
-    },
-    {
-      id: 'scrapbook',
-      name: 'SLAY',
-      description: 'Ganda lang...',
-      background: 'frames/SLAY/background.svg',
-      overlay: 'frames/SLAY/overlay.svg',
-      captionColor: '#000000',
-      slots: slotsWith([
-        { rotate: 0, border: true, radius: false, borderColor: '#fff', borderWidth: 0.0117 }
-      ])
-    },
-    {
-      id: 'viewfinder',
-      name: 'FRIENDS',
-      description: 'Besties Forever!',
-      background: 'frames/FRIENDS/background.svg',
-      overlay: 'frames/FRIENDS/overlay.svg',
-      captionColor: '#000000',
-      slots: slotsWith([
-        { rotate: -3, border: true, radius: true, borderColor: '#ffc700', borderWidth: 0.0117 },
-        { rotate: 2.5, border: true, radius: true, borderColor: '#38b6ff', borderWidth: 0.0117 },
-        { rotate: -2.5, border: true, radius: true, borderColor: '#ff66c4', borderWidth: 0.0117 },
-        { rotate: 3, border: true, radius: true, borderColor: '#00bf63', borderWidth: 0.0117 }
-      ])
-    },
-    {
-      id: 'ledger',
-      name: 'GIANTS',
-      description: 'ArcherStudio',
-      background: 'frames/GIANTS/background.svg',
-      overlay: 'frames/GIANTS/overlay.svg',
-      captionColor: '#000000',
-      slots: slotsWith([
-        { rotate: 0, border: true, radius: false, borderColor: '#fff', borderWidth: 0.0117 }
-      ])
+  const BUILTIN_FRAMES = [];
+  const FRAMES = [];
+  function setFrameRegistry(registry) {
+    if (!registry || typeof registry !== 'object' || Array.isArray(registry)
+      || !Array.isArray(registry.frames)) {
+      throw new TypeError('Frame registry must contain a frames array.');
     }
-  ];
+    const overrides = registry.overrides && typeof registry.overrides === 'object'
+      ? registry.overrides
+      : {};
+    const hiddenIds = new Set(Array.isArray(registry.hiddenBuiltInIds)
+      ? registry.hiddenBuiltInIds
+      : []);
+    const frames = BUILTIN_FRAMES
+      .filter((frame) => !hiddenIds.has(frame.id))
+      .map((frame) => {
+        const override = overrides[frame.id];
+        return override
+          ? { ...frame, ...override, slots: override.slots }
+          : frame;
+      })
+      .concat(registry.frames);
+    FRAMES.splice(0, FRAMES.length, ...frames);
+    global.ArcherCustomFrames = registry.frames;
+    global.ArcherFrameOverrides = overrides;
+    global.ArcherHiddenBuiltInFrames = Array.from(hiddenIds);
+  }
+  function setCustomFrames(frames) {
+    if (!Array.isArray(frames)) {
+      throw new TypeError('Custom frames must be an array.');
+    }
+    setFrameRegistry({
+      frames,
+      overrides: global.ArcherFrameOverrides || {},
+      hiddenBuiltInIds: global.ArcherHiddenBuiltInFrames || []
+    });
+  }
+  setFrameRegistry({
+    frames: Array.isArray(global.ArcherCustomFrames) ? global.ArcherCustomFrames : [],
+    overrides: global.ArcherFrameOverrides || {},
+    hiddenBuiltInIds: global.ArcherHiddenBuiltInFrames || []
+  });
   function getFrame(id) {
-    return FRAMES.find((f) => f.id === id) || FRAMES[0];
+    return FRAMES.find((f) => f.id === id) || FRAMES[0] || null;
+  }
+  function getFrameFormat(id) {
+    return getFrame(id)?.format === '4r' ? '4r' : 'strip';
   }
   // ---- Image loading, cached so repeated draws (thumbnails, live preview,
   // final composite) don't re-fetch the same background/overlay file. ----
@@ -267,7 +179,7 @@
   }
   async function drawBackground(ctx, frameId, w, h, opts = {}) {
     const frame = getFrame(frameId);
-    if (!frame.background) {
+    if (!frame?.background) {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, w, h);
       return;
@@ -277,12 +189,13 @@
   }
   async function drawOverlay(ctx, frameId, w, h, opts = {}) {
     const frame = getFrame(frameId);
-    if (!frame.overlay) return;
+    if (!frame?.overlay) return;
     const img = await loadImage(frame.overlay);
     (opts.fit === 'contain' ? drawContained : drawStretched)(ctx, img, 0, 0, w, h);
   }
   function preloadFrame(frameId) {
     const frame = getFrame(frameId);
+    if (!frame) return Promise.resolve([]);
     return Promise.all(
       [frame.background, frame.overlay].filter(Boolean).map(loadImage)
     );
@@ -290,6 +203,7 @@
   /** Pixel rects for all photo slots at canvas size (w, h) — geometry only. */
   function getSlots(frameId, w, h) {
     const frame = getFrame(frameId);
+    if (!frame) return [];
     return frame.slots.map((s) => ({
       x: s.x * w,
       y: s.y * h,
@@ -301,8 +215,10 @@
   * Display stage so the camera preview crops exactly like the final print. */
   function getSlotAspect(frameId, index = 0) {
     const frame = getFrame(frameId);
+    if (!frame?.slots[index]) return 1 / 3;
     const s = frame.slots[index];
-    return (s.w * REF_W) / (s.h * REF_H);
+    const frameWidth = getFrameFormat(frameId) === '4r' ? 1200 : REF_W;
+    return (s.w * frameWidth) / (s.h * REF_H);
   }
   /**
   * Draw one photo into slot `index` of `frameId`, on a canvas sized
@@ -316,6 +232,7 @@
   */
   function drawSlot(ctx, frameId, index, img, canvasW, canvasH, filterOverride = 'default') {
     const frame = getFrame(frameId);
+    if (!frame) return;
     const s = frame.slots[index];
     if (!s) return;
     const w = s.w * canvasW;
@@ -357,9 +274,13 @@
   global.ArcherFrames = {
     REF_W,
     REF_H,
+    BUILTIN_FRAMES,
     FRAMES,
+    setFrameRegistry,
+    setCustomFrames,
     FILTERS,
     getFrame,
+    getFrameFormat,
     loadImage,
     preloadFrame,
     drawBackground,

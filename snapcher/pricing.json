@@ -2,6 +2,7 @@
   "currency": "PHP",
   "basePricePHP": 75,
   "defaultPrintCopies": 2,
+  "default4rPrintCopies": 1,
   "extraPrintPriceDivisor": 2,
   "extraPrintRounding": "nearest-whole-peso",
   "maxExtraPrints": 10,
