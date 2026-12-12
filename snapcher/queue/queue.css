@@ -24,10 +24,17 @@ input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgb
 .terms-field label { margin:0; font-size:.84rem; font-weight:500; line-height:1.5; }
 .terms-link { padding:0; border:0; background:none; color:var(--accent); font:inherit; font-weight:700; text-decoration:underline; cursor:pointer; }
 .form-note { margin:12px 0 0; color:var(--mute); font-size:.8125rem; text-align:center; }
-.terms-dialog { width:min(520px,calc(100% - 32px)); max-width:none; max-height:calc(100% - 32px); padding:22px; border:1px solid var(--line); border-radius:var(--r-md); background:var(--paper); color:var(--ink); }
+.terms-dialog { width:min(620px,calc(100% - 32px)); max-width:none; max-height:calc(100% - 32px); padding:0; overflow:hidden; border:1px solid var(--line); border-radius:var(--r-md); background:var(--paper); color:var(--ink); }
 .terms-dialog::backdrop { background:rgba(12,20,31,.58); }
+.terms-dialog__content { max-height:calc(100dvh - 34px); padding:22px; overflow-y:auto; overscroll-behavior:contain; }
 .terms-dialog__content h2 { margin:0 0 14px; font-size:1.8rem; }
-.terms-dialog__content p { margin:0 0 12px; color:var(--mute); }
+.terms-dialog__content h3 { margin:24px 0 8px; font-size:1.05rem; }
+.terms-dialog__content p, .terms-dialog__content li { color:var(--mute); font-size:.9rem; line-height:1.65; }
+.terms-dialog__content p { margin:0 0 12px; }
+.terms-dialog__content ul { padding-left:22px; margin:0 0 14px; }
+.terms-dialog__content li { margin:0 0 7px; }
+.terms-dialog__content a { color:var(--accent); overflow-wrap:anywhere; }
+.terms-dialog__content .terms-updated { margin-bottom:8px; font-size:.75rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
 .terms-dialog__content .btn { margin-top:8px; }
 
 /* ticket: the memorable object */

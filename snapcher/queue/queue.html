@@ -35,10 +35,10 @@
     <label for="f-section">Section</label>
     <input id="f-section" maxlength="40" required />
     <div class="terms-field">
-      <input id="terms-accepted" type="checkbox" aria-label="I agree to the Terms and Conditions" required />
+      <input id="terms-accepted" type="checkbox" aria-label="I agree to the Terms of Service and acknowledge the Privacy Notice" required />
       <label for="terms-accepted">I agree to the</label>
       <button type="button" class="terms-link" id="terms-open">Terms and Conditions</button>
-      <span>.</span>
+      <span>and acknowledge the Privacy Notice.</span>
     </div>
     <button class="btn" type="submit" id="join-btn"><i class="ri-user-add-line" aria-hidden="true"></i>Join the line</button>
     <p class="form-note">Keep this page open. Your place is saved on this device.</p>
@@ -132,10 +132,81 @@
 
 <dialog class="terms-dialog" id="terms-dialog" aria-labelledby="terms-title">
   <div class="terms-dialog__content">
-    <h2 id="terms-title">Terms and Conditions</h2>
-    <p>Provide your name and section so the booth attendant can manage the queue and call your turn. Keep this page open to receive queue updates.</p>
-    <p>If you continue with a photo session, the booth camera will capture your photos. The booth saves the finished photo strip and GIF and provides access through a photo code.</p>
-    <p>Only enter your own information. Ask the booth attendant if you have questions before joining.</p>
+    <p class="terms-updated">ArcherStudio Photobooth | Effective December 12, 2026</p>
+    <h2 id="terms-title">Terms of Service and Privacy Notice</h2>
+    <p>This document explains the queue, photo session, digital delivery, optional notifications, privacy practices, and your rights. Please read it before joining. Checking the box and submitting the form means you agree to the Terms of Service and acknowledge that you have read the Privacy Notice. The notice is not a waiver of your privacy rights.</p>
+
+    <h3>1. Who provides the service</h3>
+    <p>ArcherStudio is operated by Mark Espora in Taytay, Rizal, Philippines. For service questions, privacy requests, complaints, or deletion requests, contact <a href="mailto:archerstudio.me@gmail.com">archerstudio.me@gmail.com</a> or call <a href="tel:+639700337672">0970 033 7672</a>.</p>
+
+    <h3>2. What the service includes</h3>
+    <p>The event photobooth service includes a digital queue, a booth photo session, a print-ready photo strip (PNG), an animated photocard (GIF), and, where offered at the event, one physical photo strip. A standard session captures up to six shots; the participant chooses a frame and filter and selects the final images used in the strip. The booth attendant can explain the event's available options before the session.</p>
+    <p>The standard session fee is PHP 75. Any different event price, extra print, or add-on must be clearly disclosed by the person collecting payment before you commit. This queue website does not collect online payment. Keep any payment receipt issued at the event.</p>
+    <p>Physical prints are typically available one day after the photo session. This is an estimate, not a guaranteed delivery time. Confirm the collection time and location with the booth attendant. Digital files are shown through a photo page and access code when processing and upload have completed.</p>
+
+    <h3>3. Queue rules and calling your turn</h3>
+    <ul>
+      <li>Enter a name and section/group that the attendant can use to identify and call you. Do not enter another person's details without permission.</li>
+      <li>Queue numbers are served in order as practical for the event. The attendant may pause, close, or adjust the queue for safety, accessibility, event operations, technical faults, or to correct an error.</li>
+      <li>Watch the queue display and return promptly when your number is called. If you are not available, the attendant may mark the ticket as missed and call the next person. You may need to join again and receive a new number.</li>
+      <li>A queue number is not a guaranteed appointment time or a promise that the booth will remain available indefinitely. Arrive before the event closes and follow the attendant's instructions.</li>
+    </ul>
+
+    <h3>4. Payment, cancellation, and remedies</h3>
+    <p>Payment, if applicable, is collected at the event by ArcherStudio or the event organizer, not through this queue page. Before payment, ask what the quoted fee includes and who is responsible for a refund. An organizer may provide event-specific rules, but those rules must be disclosed before payment and do not remove rights that cannot be waived under Philippine law.</p>
+    <p>If ArcherStudio's equipment or service failure prevents delivery of a paid item, contact the attendant. Depending on what can reasonably be provided, you may choose a replacement/reprint, a rescheduled session, or a refund for the undelivered part of the service. If no part of the paid session was delivered, request a full refund from the party that collected payment. A physical-print delay should be raised with the attendant so a replacement or refund for that print can be arranged. A change of mind after the agreed service has been delivered does not by itself create a refund, subject always to mandatory consumer rights and remedies.</p>
+    <p>If an event is cancelled or interrupted, the party that collected payment must explain the available rescheduling or refund options. Nothing here limits remedies available under the Consumer Act of the Philippines (Republic Act No. 7394) or other applicable law.</p>
+
+    <h3>5. Participants, minors, and permission to photograph</h3>
+    <p>People of all ages may join the queue. Before a photo session, each participant must agree to be photographed. For a participant under 18, a parent or legal guardian must authorize the session and the related handling of the child's personal information where consent is the applicable legal basis. The parent/guardian may provide permission directly or through an event organizer who is authorized to obtain and confirm it. If permission is unclear, the attendant may pause or decline the photo session. This does not prevent the participant from asking about the queue or event.</p>
+    <p>If you bring another person into a photo, make sure they know about and agree to being photographed. Do not use the booth to harass, threaten, impersonate, or photograph someone in a private or otherwise inappropriate situation. Follow reasonable safety directions, do not touch or move the camera, lighting, printer, or other booth equipment, and keep children supervised.</p>
+
+    <h3>6. Your photos and permitted use</h3>
+    <p>You keep any rights you already own in your likeness and in content you provide. To produce and deliver the session, you give ArcherStudio a limited, non-exclusive permission to capture, crop, filter, assemble, print, upload, store, and display the session outputs to you and the event staff. That permission is only for operating the booth, fulfilling the service, and handling support or legal obligations.</p>
+    <p>ArcherStudio will not use your identifiable session photos for advertising, portfolio, social media, or other promotional publication unless you (or, where applicable, your parent/legal guardian) give separate, specific permission. Saying no to promotional use does not affect queue access or the paid session. Frame artwork, logos, and booth software remain the property of their respective owners; the service does not transfer ownership of those materials.</p>
+    <p>Keep your photo access code private. Anyone who obtains the code or link may be able to view the associated photo page. Do not post or forward it unless you are comfortable with the recipients seeing the photos. Tell the operator promptly if you believe the code has been shared or accessed improperly.</p>
+
+    <h3>7. Queue and photo service availability</h3>
+    <p>The queue and notifications rely on the internet, the customer's device and browser, the booth computer, and third-party hosting and delivery services. The queue page may temporarily be unavailable, updates may be delayed, and push notifications may fail or arrive late. Push notifications are optional, are not a substitute for watching the event display, and are not guaranteed. You can turn them off in the queue page or your device settings. Do not rely on this service for emergencies or a precise turn time.</p>
+    <p>ArcherStudio may suspend or stop a session when necessary for safety, misuse, equipment failure, connectivity problems, or event closure. The attendant will explain reasonable next steps for any paid, undelivered item.</p>
+
+    <h3>8. Privacy Notice: information collected</h3>
+    <p>ArcherStudio, operated by Mark Espora, is responsible for the personal information described here. Depending on how you use the service, it may process:</p>
+    <ul>
+      <li>Your name and section/group, queue number, ticket identifier and security token, and queue status, to place you in line and let the booth identify and serve you.</li>
+      <li>Photos, short clips used to create the animated GIF, selected frame/filter, and the resulting PNG/GIF and physical print, to create and deliver your session.</li>
+      <li>Your photo access code and information linking that code to the session, so you can retrieve the outputs.</li>
+      <li>If you choose push notifications: your browser's push endpoint and subscription keys, linked to the active ticket, to send a call alert. The browser also stores the ticket information on your device so you can return to the queue.</li>
+      <li>Basic technical information processed by the hosting, database, network, and notification services that make the page work, such as requests and error/security logs.</li>
+    </ul>
+    <p>The queue page does not ask for your home address, email address, or phone number to join the line. Do not put sensitive or unrelated information in the name or section fields.</p>
+
+    <h3>9. Why and how information is used</h3>
+    <p>Information is used to manage the queue, call the correct participant, operate and troubleshoot the booth, create and provide the requested photos/print, send a push alert if you opt in, prevent misuse, resolve complaints, and comply with legal obligations. Information is not sold. It is not used for direct marketing or public photo promotion without separate permission.</p>
+    <p>Queue information is visible to the booth attendant and may appear on the booth display when a participant is being called. The final images are made available through the photo access code. Use a name that you are comfortable having used to call you at the event.</p>
+
+    <h3>10. Service providers and disclosures</h3>
+    <p>To operate the service, information may be processed by Supabase (queue, real-time updates, and optional push-subscription storage), Google services used to upload and host photo files, GitHub Pages (the public queue/photo website), and the browser/device push service that delivers notifications. The booth attendant and authorized event organizer may also handle information needed to run the event and resolve service issues. These providers process information under their own services and policies; some may store or process it outside the Philippines.</p>
+    <p>ArcherStudio does not otherwise disclose personal information except to provide the service, with your permission, to protect safety or rights, or when disclosure is required or permitted by law. Providers may have their own retention, security, and international-transfer practices.</p>
+
+    <h3>11. Retention and deletion</h3>
+    <p>Session photos, clips, PNG/GIF files, their access-code association, and identifiable queue details are kept for delivery and event administration, then manually deleted from active local, Supabase, and Google storage by December 31 of the calendar year in which the photos were taken. These are manual procedures, not automatic deletion timers; allow time for the cleanup to be completed.</p>
+    <p>A copy may temporarily remain in a provider's backup, recovery system, or trash after active deletion, or may be retained longer when necessary to comply with law, resolve a dispute, protect safety, or complete a pending upload. Such copies will be deleted when the reason for retention ends, subject to the provider's deletion cycle. You may request earlier deletion using the contact details above. Include the event date and photo access code if available; do not email your ticket security token.</p>
+    <p>If you enable push alerts, the subscription is associated with your ticket. You can turn it off on the queue page, and the service removes subscriptions when a ticket is completed or skipped. Removing the queue page from your device or denying browser permission may also stop alerts.</p>
+
+    <h3>12. Security and your privacy rights</h3>
+    <p>Reasonable safeguards are used to protect information, but no internet transmission, device, or storage system can be guaranteed completely secure. Protect your device, do not share your ticket token or photo code, and notify ArcherStudio if you suspect unauthorized access. ArcherStudio will handle a security incident and any legally required notices in accordance with applicable law.</p>
+    <p>Subject to the Data Privacy Act of 2012 (Republic Act No. 10173), its implementing rules, and other applicable law, you may ask to be informed about, access, correct, object to, or request deletion/blocking of your personal information, and exercise other rights available to you. Some requests may be limited where the law requires retention or where identity cannot be verified. Send a request to <a href="mailto:archerstudio.me@gmail.com">archerstudio.me@gmail.com</a> or call <a href="tel:+639700337672">0970 033 7672</a>. ArcherStudio may ask for reasonable details to locate the event record; do not send more personal information than necessary.</p>
+    <p>If you are not satisfied with the handling of a privacy request, you may raise the matter with the National Privacy Commission of the Philippines. This notice does not limit any right or remedy available under the Data Privacy Act.</p>
+
+    <h3>13. Responsibility and legal limits</h3>
+    <p>You are responsible for the accuracy of the name and section you submit, for keeping access codes private, and for obtaining permission from people you bring into a photo. ArcherStudio is not responsible for a failure caused solely by a device, internet provider, event organizer, or third-party platform outside its reasonable control, but will take reasonable steps to help with an affected session or paid item.</p>
+    <p>Nothing in these terms excludes or limits liability, consumer remedies, privacy rights, or other protections that cannot lawfully be excluded or limited. To the extent the law permits, ArcherStudio is not responsible for indirect loss that was not reasonably foreseeable. This section does not excuse fraud, wilful misconduct, or a failure to meet a non-waivable legal duty.</p>
+
+    <h3>14. Complaints, governing law, and updates</h3>
+    <p>Please first contact ArcherStudio using the details in section 1 and describe the event date, queue number, or photo code as applicable. These terms are governed by Philippine law, including the Data Privacy Act of 2012 and the Consumer Act of the Philippines, without removing mandatory consumer protections or statutory complaint routes. Courts and agencies with proper jurisdiction under Philippine law remain available.</p>
+    <p>ArcherStudio may update these terms when the service or law changes. The effective date above will be updated when a material change is published. Changes will not retroactively remove rights or remedies for a completed transaction. If you do not accept a material change, do not start a new session and contact the operator about any existing paid service.</p>
+    <p><strong>Legal references:</strong> <a href="https://privacy.gov.ph/data-privacy-act/" target="_blank" rel="noopener">Data Privacy Act of 2012 (RA 10173)</a> and <a href="https://lawphil.net/statutes/repacts/ra1992/ra_7394_1992.html" target="_blank" rel="noopener">Consumer Act of the Philippines (RA 7394)</a>. This notice is a service disclosure, not legal advice or a guarantee that every event-specific arrangement is covered.</p>
     <button class="btn btn--ghost" id="terms-close" type="button">Close</button>
   </div>
 </dialog>
