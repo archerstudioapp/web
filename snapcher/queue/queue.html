@@ -25,6 +25,14 @@
 <div class="error" id="error" role="alert" hidden></div>
 
 <main class="app">
+<ol class="steps" id="steps" aria-label="Your progress">
+  <li data-step="queue" aria-current="step">Queue</li>
+  <li data-step="frame">Frame</li>
+  <li data-step="payment">Payment</li>
+  <li data-step="shoot">Shoot</li>
+  <li data-step="generate">Generate</li>
+  <li data-step="done">Done</li>
+</ol>
 <section data-view="join" hidden>
   <div class="join-copy">
     <h2>Get in line.</h2>
@@ -71,23 +79,32 @@
     <span class="called-banner__eyebrow">Your turn</span>
     <div class="stub__num js-num"></div>
     <h2>You’re up!</h2>
-    <p>Head to the booth now. Keep this page open for your photo controls.</p>
+    <p>Your frame is chosen. Pay the cashier at the booth and keep this page open.</p>
+    <p class="muted" id="look-summary" role="status" hidden></p>
+    <button class="btn btn--ghost" id="change-look" type="button" hidden>Change frame or filter</button>
   </div>
 </section>
 
 <section data-view="pick" hidden>
-  <p class="state"><span class="live">Your turn</span><span class="muted">Step 1 of 2</span></p>
-  <h2>Choose your photo style.</h2>
-  <p class="muted">Tap a frame to preview it on the booth display, then pick a filter.</p>
+  <div class="called-banner called-banner--compact">
+    <span class="called-banner__eyebrow">Your turn</span>
+    <div class="stub__num js-num"></div>
+    <h2>You’re up!</h2>
+    <p>Choose your frame and filter below, then pay the cashier at the booth.</p>
+  </div>
   <span class="section-label">Frame</span>
   <div class="choices" id="frame-list"></div>
   <span class="section-label">Filter</span>
   <div class="choices choices--row" id="filter-list"></div>
+  <label class="pick-extra-print-label" for="pick-extra-prints">
+    Extra physical prints (<span data-pricing="extra-unit">loading price…</span> each)
+  </label>
+  <input id="pick-extra-prints" data-pricing-max="extraPrints" type="number" min="0" max="10" step="1" value="0" inputmode="numeric" />
   <div class="dock"><button class="btn" id="lock-btn" disabled>Use this look</button></div>
 </section>
 
 <section data-view="shoot" hidden>
-  <p class="state"><span class="live">Camera ready</span><span class="muted">Step 2 of 2</span></p>
+  <p class="state"><span class="live">Camera ready</span></p>
   <h2>Look at the big screen.</h2>
   <p class="muted" id="shot-label">Tap the button to take shot 1 of 6.</p>
   <div class="counter" id="counter"><span></span><span></span><span></span><span></span><span></span><span></span></div>
@@ -119,7 +136,11 @@
   </div>
   <p id="phone-selection-status" class="phone-selection-status" role="status" aria-live="polite"></p>
   <button type="button" class="btn" id="use-selected-photos" hidden disabled>Use selected photos</button>
-  <button class="shutter" id="shutter" aria-label="Take photo"><i class="ri-camera-line" aria-hidden="true"></i></button>
+  <button class="shutter" id="shutter" aria-label="Take photo">
+    <svg class="shutter__icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M8.5 5l1.1-2h4.8l1.1 2H18a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h2.5zm3.5 11.5A4.5 4.5 0 1 0 12 7.5a4.5 4.5 0 0 0 0 9zm0-2A2.5 2.5 0 1 1 12 9.5a2.5 2.5 0 0 1 0 5z"/>
+    </svg>
+  </button>
   <div class="dock pair">
     <button class="btn" id="continue"><i class="ri-arrow-right-line" aria-hidden="true"></i>Continue</button>
   </div>
@@ -225,7 +246,7 @@
     <h3>2. What the service includes</h3>
     <p>The event photobooth service includes a digital queue, a booth photo session, a print-ready image (PNG), an animated photocard (GIF), and either <span data-pricing="default-copies">2</span> standard 2×6 strip copies or <span data-pricing="default-4r-copies">1</span> full 4R print, depending on the selected frame. A standard session captures up to six shots; the participant chooses a frame and filter and selects the final images used in the print. The standard session fee is <span data-pricing="base">PHP 75.00</span>. Each additional physical print is <span data-pricing="extra-unit">PHP 38.00</span>. Any different event price or add-on must be clearly disclosed by the person collecting payment before you commit.</p>
     <p>The queue page does not collect online payment. Pay the cashier at the booth by cash or GCash. GCash is manually verified by the cashier before it is marked paid. You may enter one fixed-amount or percentage coupon per ticket; coupons do not stack and may have expiry dates or redemption limits. The final amount is shown before payment. Keep your payment confirmation on the queue page or take a screenshot.</p>
-    <p>Frame selection begins only after the cashier records the payment as received, or confirms a fully discounted coupon. Physical prints are typically available one day after the photo session. This is an estimate, not a guaranteed delivery time. Confirm the collection time and location with the booth attendant. Digital files are shown through a photo page and access code when processing and upload have completed.</p>
+    <p>You choose your frame first. Shooting begins only after the cashier records the payment as received, or confirms a fully discounted coupon. Physical prints are typically available one day after the photo session. This is an estimate, not a guaranteed delivery time. Confirm the collection time and location with the booth attendant. Digital files are shown through a photo page and access code when processing and upload have completed.</p>
 
     <h3>3. Queue rules and calling your turn</h3>
     <ul>

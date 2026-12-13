@@ -1,6 +1,7 @@
 {
   "currency": "PHP",
   "basePricePHP": 75,
+  "base4rPricePHP": 95,
   "defaultPrintCopies": 2,
   "default4rPrintCopies": 1,
   "extraPrintPriceDivisor": 2,

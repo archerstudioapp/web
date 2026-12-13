@@ -29,6 +29,12 @@
   let posBusy = false;
   let couponsLoaded = false;
   let coupons = [];
+  let liveFrameId = null;
+  let liveFrameFormat = null;
+  let liveFilter = 'none';
+  let opening = false;        // a ticket is being opened on the control panel
+  let openFailedId = null;    // do not auto-retry a ticket that failed to open
+  let applyingRemote = false; // true while a phone command is clicking the panel
 
   function chooseAnnouncementVoice(voices) {
     const englishVoices = voices.filter((voice) => /^en([_-]|$)/i.test(voice.lang));
@@ -139,40 +145,94 @@
   }
 
   const ACTIONS = {
-    preview({ index }) {
-      const card = frameCards()[index];
-      if (card && !card.classList.contains('is-selected')) card.click();
+    preview({ index, frameId, filter }) {
+      liveFrameId = frameId || liveFrameId;
+      if (liveFrameId) liveFrameFormat = ArcherFrames.getFrameFormat(liveFrameId);
+      if (filter && Object.prototype.hasOwnProperty.call(ArcherFrames.FILTERS, filter)) liveFilter = filter;
+      if (!$('#screen-frames')?.classList.contains('is-active')) return;
+      // Match by id; positions differ when the phone and booth frame lists differ.
+      const cards = frameCards();
+      const card = frameId ? cards.find((item) => item.dataset.frameId === frameId) : cards[index];
+      applyingRemote = true;
+      try {
+        if (card && !card.classList.contains('is-selected')) card.click();
+        if (filter && Object.prototype.hasOwnProperty.call(ArcherFrames.FILTERS, filter)) {
+          document.querySelector(`#control-filter-grid [data-filter="${filter}"]`)?.click();
+        }
+      } finally { applyingRemote = false; }
+      // A frame preview is a real control selection: re-price the POS and tell the phone to refresh.
+      load().then(ping).catch((error) => console.error('Could not re-price the selected queue frame:', error));
     },
-    filter({ filter }) { applyFilter(filter); },
-    frame({ index, filter }) {
-      if (active.framed) return;
-      const card = frameCards()[index];
-      if (!card?.dataset.frameId) {
-        return toast('The selected frame is unavailable. Please choose another frame.');
+    filter({ filter }) {
+      if (Object.prototype.hasOwnProperty.call(ArcherFrames.FILTERS, filter)) liveFilter = filter;
+      applyingRemote = true;
+      try { applyFilter(filter); } finally { applyingRemote = false; }
+    },
+    frame({ index, frameId, filter }) {
+      if (!active) return;
+      const wanted = filter && Object.prototype.hasOwnProperty.call(ArcherFrames.FILTERS, filter) ? filter : 'none';
+      // The phone repeats this until it hears back, so a repeat must be answered again.
+      if (active.look && frameId && active.look.frameId === frameId && active.look.filter === wanted) {
+        sendLookApplied(frameId, wanted);
+        return;
       }
-      active.framed = true;
-      remote('select-frame', { frameId: card.dataset.frameId });
-      applyFilter(filter);
-      setTimeout(() => $('#btn-continue-to-capture')?.click(), 300);
+      if (!$('#screen-frames')?.classList.contains('is-active')) return;
+      const card = frameId
+        ? frameCards().find((item) => item.dataset.frameId === frameId)
+        : frameCards()[index];
+      if (!card) return toast('The selected frame is unavailable. Please choose another frame.');
+      const appliedId = card.dataset.frameId;
+      liveFrameId = appliedId;
+      liveFrameFormat = ArcherFrames.getFrameFormat(appliedId);
+      liveFilter = wanted;
+      applyingRemote = true;
+      try {
+        if (!card.classList.contains('is-selected')) card.click();
+        // Clicking the booth's filter button keeps the filter for the final print.
+        document.querySelector(`#control-filter-grid [data-filter="${wanted}"]`)?.click();
+      } finally { applyingRemote = false; }
+      active.look = { frameId: appliedId, filter: wanted };
+      sendLookApplied(appliedId, wanted);
+      // Frame is locked in: move the control to payment and re-price for this frame's size.
+      $('#btn-continue-to-payment')?.click();
+      load().then(ping).catch((error) => console.error('Could not re-price after the frame was applied:', error));
     },
     selectPhotos({ indices }) {
       if (!active || active.completed || !Array.isArray(indices)) return;
       remote('select-photos', { indices });
     },
     shoot() {
-      const start = $('#btn-start');
-      if (!active.started && start && !start.disabled) {
-        active.started = true;
-        start.click();
-        setTimeout(() => $('#btn-force-ready')?.click(), 120);
-      } else {
-        $('#btn-force-ready')?.click();
+      if (!active.started) {
+        const start = $('#btn-start');
+        if ($('#screen-capture')?.classList.contains('is-active') && start) {
+          active.started = true;
+          start.click();
+          setTimeout(() => $('#btn-force-ready')?.click(), 180);
+          return;
+        }
       }
+      $('#btn-force-ready')?.click();
     },
     continue() { $('#btn-force-ready')?.click(); },
     retakeShot({ index }) { remote('retake-shot', { index }); },
     previews() { sendCaptureProgress(); }
   };
+
+  function sendLookApplied(frameId, filter) {
+    ticketChannel?.send({
+      type: 'broadcast',
+      event: 'look-applied',
+      payload: { id: active.id, frameId, filter }
+    });
+  }
+  function sendBoothReady() {
+    ticketChannel?.send({ type: 'broadcast', event: 'booth-ready', payload: { id: active.id } });
+  }
+  function resetLive() {
+    liveFrameId = null;
+    liveFrameFormat = null;
+    liveFilter = 'none';
+  }
 
   function remote(action, detail = {}) {
     window.dispatchEvent(new CustomEvent('archer:remote', { detail: { action, ...detail } }));
@@ -184,6 +244,18 @@
       active.previewShots[previewIndex] = preview;
     }
     sendCaptureProgress(event.detail?.shot);
+  });
+
+  window.addEventListener('archer:photo-selection', (event) => {
+    if (!active || !ticketChannel) return;
+    const indices = Array.isArray(event.detail?.indices) ? event.detail.indices : [];
+    ticketChannel.send({
+      type: 'broadcast',
+      event: 'photo-selection',
+      payload: { id: active.id, indices }
+    }).then((status) => {
+      if (status !== 'ok') console.error('Could not sync selected photos to the customer phone:', status);
+    });
   });
 
   window.addEventListener('archer:retake-ready', (event) => {
@@ -283,13 +355,17 @@
 
   async function posRequest(payload) {
     await window.ARCHER_PRICING_READY;
+    const selectedFrame = document.querySelector('#frame-grid .is-selected');
+    const frameFormat = payload.frameFormat
+      || (selectedFrame ? ArcherFrames.getFrameFormat(selectedFrame.dataset.frameId) : null)
+      || liveFrameFormat;
     const response = await fetch(POS_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         apikey: cfg.anonKey
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify({ ...payload, frameFormat })
     });
     const result = await response.json().catch(() => null);
     if (!response.ok) {
@@ -302,7 +378,7 @@
   const extraUnitCents = (order) => order?.extraPrintUnitCents != null
     && Number.isSafeInteger(Number(order.extraPrintUnitCents))
     ? Number(order.extraPrintUnitCents)
-    : window.ARCHER_PRICING.extraPrintUnitCents;
+    : window.ARCHER_PRICING?.extraPrintUnitCents ?? 0;
 
   async function load() {
     try { entries = (await op('op_list')) || []; setOnline(true); }
@@ -332,11 +408,17 @@
     }
     if (pin && !couponsLoaded) await loadCoupons();
     draw();
+    // Called ticket + idle control: open the session now so the customer's frame,
+    // filter and price sync live while they choose. No need to press Start first.
+    if (pin && called?.status === 'called' && !active && !opening && !isBusy() && openFailedId !== called.id) {
+      openSession(called).catch((error) => console.error('Could not open the called ticket:', error));
+    }
     tick();
   }
 
   async function callNext() {
     if (current()) return;
+    resetLive();
     const next = entries.find((e) => e.status === 'waiting');
     if (next) { await patch(next.id, { status: 'called' }); await load(); }
   }
@@ -345,6 +427,14 @@
     if (c?.status === 'called') {
       await patch(c.id, { status: 'skipped' });
       cleanupCustomerPush(c).catch((error) => console.warn('Could not clear skipped-ticket push settings:', error));
+      if (active && active.id === c.id) {
+        // The control is already on this ticket's frame screen: reset it (reloads the panel).
+        active = null;
+        disconnectTicketChannel();
+        resetLive();
+        $('#btn-reset')?.click();
+        return;
+      }
       await load();
     }
   }
@@ -356,63 +446,171 @@
     }
     toast(`Repeating number ${formatTicket(called.ticket)}.`);
   }
+  async function openSession(c) {
+    if (active || opening || isBusy()) return;
+    const queueNumber = formatTicket(c.ticket);
+    if (!queueNumber) return toast(`Queue number ${c.ticket} is outside the supported range (0001–9999).`);
+    opening = true;
+    try {
+      active = { ...c, queueNumber, code: null, look: null, previewShots: Array(SHOT_COUNT).fill(null) };
+      latestUploadStatus = null;
+      disconnectTicketChannel();
+      if (!await connectTicketChannel(active)) {
+        toast('Phone controls are unavailable. Use the booth display instead.');
+      }
+      $('#input-name').value = c.name;
+      $('#input-section').value = c.section;
+      $('#intake-form').dataset.queueNumber = queueNumber;
+      $('#intake-form').requestSubmit();
+      try {
+        await waitFor(() => $('#screen-frames')?.classList.contains('is-active') && frameCards().length);
+      } catch {
+        openFailedId = c.id;
+        active = null;
+        disconnectTicketChannel();
+        return toast('The panel didn’t reach frame selection. Is the display connected? Press Start to retry.');
+      }
+      openFailedId = null;
+      sendBoothReady();   // the phone resends its current frame / filter choice
+    } finally {
+      opening = false;
+    }
+    await load();
+    // Paid before choosing (for example a fully discounted coupon): continue as before.
+    if (posOrder?.paymentStatus === 'paid') {
+      if (liveFrameId) {
+        const selectedCard = frameCards().find((card) => card.dataset.frameId === liveFrameId);
+        if (selectedCard && !selectedCard.classList.contains('is-selected')) selectedCard.click();
+        if (liveFilter) {
+          document.querySelector(`#control-filter-grid [data-filter="${liveFilter}"]`)?.click();
+        }
+      }
+      if (!document.querySelector('#frame-grid .is-selected')) return;
+      $('#btn-continue-to-payment')?.click();
+    }
+  }
+  // Manual fallback: open the called ticket on the control if it did not open by itself.
   async function start() {
     const c = current();
     if (!c || c.status !== 'called') return;
+    if (active) {
+      if (liveFrameId && !document.querySelector('#frame-grid .is-selected')) {
+        const liveCard = frameCards().find((card) => card.dataset.frameId === liveFrameId);
+        if (liveCard) {
+          applyingRemote = true;
+          try {
+            liveCard.click();
+            if (liveFilter) {
+              document.querySelector(`#control-filter-grid [data-filter="${liveFilter}"]`)?.click();
+            }
+          } finally {
+            applyingRemote = false;
+          }
+        }
+      }
+      // Start = move this open ticket to its next step.
+      if ($('#screen-payment')?.classList.contains('is-active')) {
+        if (posOrder?.paymentStatus !== 'paid') return toast('Confirm the payment in the POS panel first.');
+        active.shootRequested = true;
+        $('#btn-continue-to-shoot')?.click();
+        return;
+      }
+      if ($('#screen-frames')?.classList.contains('is-active')) {
+        if (document.querySelector('#frame-grid .is-selected')) {
+          $('#btn-continue-to-payment')?.click();
+          return;
+        }
+        sendBoothReady();
+        return toast('Waiting for the customer to choose a frame (or pick one here).');
+      }
+      if ($('#screen-capture')?.classList.contains('is-active')) {
+        const startShot = $('#btn-start');
+        if (startShot && !startShot.disabled) startShot.click();
+        else $('#btn-force-ready')?.click();
+        return;
+      }
+      return toast('This ticket is already in progress.');
+    }
     if (isBusy()) return toast('Finish the current session first.');
-    try {
-      const result = await posRequest({
-        action: 'cashier-order',
-        booth,
-        pin,
-        id: c.id
-      });
-      posOrder = result.order;
-      posError = '';
-    } catch (error) {
-      posOrder = null;
-      posError = error.message;
-      draw();
-      return toast(`Could not verify payment: ${error.message}`);
-    }
-    if (posOrder?.paymentStatus !== 'paid') {
-      draw();
-      return toast('Payment must be recorded before frame selection.');
-    }
-    window.dispatchEvent(new CustomEvent('archer:payment-details', { detail: posOrder }));
-    const queueNumber = formatTicket(c.ticket);
-    if (!queueNumber) return toast(`Queue number ${c.ticket} is outside the supported range (0001–9999).`);
-    active = { ...c, queueNumber, code: null, previewShots: Array(SHOT_COUNT).fill(null) };
-    latestUploadStatus = null;
-    disconnectTicketChannel();
-    if (!await connectTicketChannel(active)) {
-      toast('Phone controls are unavailable. Use the booth display instead.');
-    }
-    $('#input-name').value = c.name;
-    $('#input-section').value = c.section;
-    $('#intake-form').dataset.queueNumber = queueNumber;
-    $('#intake-form').dataset.queuePaymentApproved = 'true';
-    $('#intake-form').requestSubmit();
-    try {
-      await waitFor(() => $('#screen-frames')?.classList.contains('is-active') && frameCards().length);
-    } catch {
-      active = null;
-      disconnectTicketChannel();
-      delete $('#intake-form').dataset.queuePaymentApproved;
-      return toast('The panel didn’t reach frame selection. Is the display connected?');
-    }
-    await patch(c.id, { status: 'in_session', frames: frameCards().map(cardName) });
-    await load();
+    openFailedId = null;
+    await openSession(c);
   }
+  // Called by control.js once the frame is chosen: verify payment, then begin the session.
+  window.ARCHER_QUEUE_CHECKOUT = async (frameId) => {
+    try {
+      if (!active) throw new Error('No queue customer is active.');
+      const { order } = await posRequest({ action: 'cashier-order', booth, pin, id: active.id });
+      posOrder = order;
+      if (order?.paymentStatus !== 'paid') {
+        throw new Error('Record the payment in the queue panel, then press Continue to shooting.');
+      }
+      const cards = frameCards();
+      const selectedCard = cards.find((card) => card.classList.contains('is-selected'))
+        || document.querySelector('#frame-grid .frame-option.is-selected');
+      const confirmedFrameId = frameId
+        || selectedCard?.dataset.frameId
+        || liveFrameId;
+      const frameIndex = cards.findIndex((card) => card.dataset.frameId === confirmedFrameId);
+      if (frameIndex < 0) throw new Error('The chosen frame is not in the control panel list. Select the frame again.');
+      const confirmedCard = cards.find((card) => card.dataset.frameId === confirmedFrameId);
+      if (confirmedCard && !confirmedCard.classList.contains('is-selected')) {
+        applyingRemote = true;
+        try { confirmedCard.click(); } finally { applyingRemote = false; }
+      }
+      active.framed = true;
+      // The server's accepted `frames` shape is not visible from here, so try the
+      // richest first: {id, name} objects, then plain names, then no list at all.
+      const attempts = [
+        { status: 'in_session', frames: cards.map((card, i) => ({ id: card.dataset.frameId, name: cardName(card, i) })), frame_index: frameIndex },
+        { status: 'in_session', frames: cards.map(cardName), frame_index: frameIndex },
+        { status: 'in_session', frame_index: frameIndex }
+      ];
+      let lastError = null;
+      for (const attempt of attempts) {
+        try {
+          await patch(active.id, attempt);
+          lastError = null;
+          break;
+        } catch (error) {
+          lastError = error;
+          console.warn('op_update rejected this payload:', error?.message, error?.details, error?.hint, error?.code, attempt);
+        }
+      }
+      if (lastError) {
+        console.warn('Queue status update was rejected, but the booth frame choice remains valid:', lastError);
+        active.framed = true;
+        toast('The booth is ready. Starting the shoot while the queue status sync retries.');
+      }
+      return order;
+    } catch (error) {
+      console.error('Queue checkout failed:', error);
+      toast(`Could not start the shoot: ${error.message || error}`);
+      throw error;
+    }
+  };
   function tick() {
     if (auto && !active && !isBusy() && !current()) callNext();
   }
 
   new MutationObserver(() => {
     if (!active) return;
-    if (!$('#generating-overlay').hidden && !active.gen) {
+    if ($('#screen-generate').classList.contains('is-active') && !active.gen) {
       active.gen = true;
       patch(active.id, { status: 'generating' });
+    }
+    if ($('#screen-payment')?.classList.contains('is-active') && !active.paymentSynced) {
+      active.paymentSynced = true;
+      // If the attendant chose the look on the control, mirror it onto the phone.
+      const frameId = document.querySelector('#frame-grid .is-selected')?.dataset.frameId;
+      const filter = document.querySelector('#control-filter-grid .is-selected')?.dataset.filter || 'none';
+      if (frameId && (!active.look || active.look.frameId !== frameId || active.look.filter !== filter)) {
+        active.look = { frameId, filter };
+        liveFrameId = frameId;
+        liveFrameFormat = ArcherFrames.getFrameFormat(frameId);
+        liveFilter = filter;
+        ticketChannel?.send({ type: 'broadcast', event: 'look-sync', payload: { id: active.id, frameId, filter } });
+        load().then(ping).catch(() => {});
+      }
     }
     if (!$('#access-overlay').hidden && !active.finishStarted) {
       active.finishStarted = true;
@@ -509,6 +707,7 @@
       active = null;
       disconnectTicketChannel();
       latestUploadStatus = null;
+      resetLive();
       try {
         await waitFor(() => !isBusy(), 5000);
       } catch (error) {
@@ -518,13 +717,20 @@
     }, RESET_AFTER_MS);
   }
   window.addEventListener('online', load);
+  // A different frame can change the price (4R vs strips): re-price right away, not on the next poll.
+  window.addEventListener('archer:frame-selected', (event) => {
+    const { frameId, format } = event.detail || {};
+    if (frameId) liveFrameId = frameId;
+    if (format) liveFrameFormat = format;
+    if (current()?.status === 'called') load().then(ping).catch(() => {});
+  });
 
   const dock = $('#control-queue-panel');
   if (!dock) {
     console.error('[queue] The control queue panel is missing');
     return;
   }
-  const run = { call: callNext, skip, start, recall };
+  const run = { call: callNext, skip, recall };
   dock.querySelectorAll('[data-a]').forEach((b) => {
     b.onclick = async () => {
       b.disabled = true;
@@ -582,7 +788,6 @@
       (waiting.length > 8 ? `<li>+${waiting.length - 8} more</li>` : '');
     dock.querySelector('[data-a=call]').disabled = !!c || !waiting.length;
     dock.querySelector('[data-a=skip]').disabled = c?.status !== 'called';
-    dock.querySelector('[data-a=start]').disabled = c?.status !== 'called' || isBusy();
     dock.querySelector('[data-a=recall]').disabled = c?.status !== 'called';
     renderPos();
     $('#qd-status').textContent = [
@@ -598,6 +803,21 @@
         walkInInProgress: isBusy() && !c
       }
     }));
+    window.dispatchEvent(new CustomEvent('archer:payment-details', {
+      detail: c?.status === 'called' && posOrder?.paymentStatus === 'paid'
+        ? posOrder
+        : null
+    }));
+    // Paid on the payment screen: proceed to shooting without another click.
+    if (active && !active.shootRequested && c?.status === 'called'
+      && posOrder?.paymentStatus === 'paid'
+      && $('#screen-payment')?.classList.contains('is-active')) {
+      active.shootRequested = true;
+      active.shootTries = (active.shootTries || 0) + 1;
+      $('#btn-continue-to-shoot')?.click();
+      // Retry on a later refresh if checkout did not move on, but not forever.
+      if (active.shootTries < 3) setTimeout(() => { if (active) active.shootRequested = false; }, 4000);
+    }
   }
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
@@ -621,7 +841,8 @@
     const cashInput = $('#pos-cash-received');
     const gcashInput = $('#pos-gcash-reference');
     const markButton = $('#pos-mark-paid');
-    const startButton = dock.querySelector('[data-a=start]');
+    // Payment needs the frame first, because the frame sets the price.
+    const framed = isBusy() && !!document.querySelector('#frame-grid .is-selected');
 
     if (c?.id !== posEditingTicketId) {
       posEditingTicketId = c?.id || null;
@@ -642,6 +863,9 @@
 
     if (order) {
       const unitCents = extraUnitCents(order);
+      if (order.baseAmountCents != null) {
+        $('#pos-panel [data-pricing="base"]').textContent = formatPHP(order.baseAmountCents);
+      }
       const extraTotalCents = order.extraPrintTotalCents != null
         && Number.isSafeInteger(Number(order.extraPrintTotalCents))
         ? Number(order.extraPrintTotalCents)
@@ -677,18 +901,18 @@
     if (!c) $('#pos-status').textContent = 'Call a ticket to open checkout.';
     else if (c.status !== 'called') $('#pos-status').textContent = `Ticket #${formatTicket(c.ticket)} is already in session.`;
     else if (posError) $('#pos-status').textContent = `POS unavailable: ${posError}`;
-    else if (paid) $('#pos-status').textContent = `Paid · receipt ${order.receiptNo}. Start is unlocked.`;
-    else if (order) $('#pos-status').textContent = `Collect ${formatPHP(total)} for ticket #${formatTicket(c.ticket)} before starting.`;
+    else if (paid) $('#pos-status').textContent = `Paid · receipt ${order.receiptNo}. Starting the shoot…`;
+    else if (!framed) $('#pos-status').textContent = `Waiting for ticket #${formatTicket(c.ticket)} to choose a frame on their phone (or pick one here). The price depends on the frame.`;
+    else if (order) $('#pos-status').textContent = `Collect ${formatPHP(total)} for ticket #${formatTicket(c.ticket)}, then confirm payment. Shooting starts automatically.`;
     else $('#pos-status').textContent = 'Loading the ticket order…';
 
-    markButton.disabled = !isCalled || !order || paid || posBusy
+    markButton.disabled = !isCalled || !order || !framed || paid || posBusy
       || (total > 0 && method.value === 'cash' && !cashValid)
       || (total > 0 && method.value === 'gcash' && !gcashInput.value.trim())
       || (total === 0 && method.value !== 'coupon');
     markButton.textContent = paid ? 'Payment confirmed' : total === 0
       ? 'Confirm coupon payment'
       : 'Confirm payment received';
-    startButton.disabled = !isCalled || isBusy() || !paid;
   }
 
   function renderCoupons() {
@@ -740,11 +964,38 @@
   async function markPaid() {
     const c = current();
     if (!c || c.status !== 'called' || !posOrder || posOrder.paymentStatus === 'paid' || posBusy) return;
-    const total = Number(posOrder.totalCents) || 0;
-    const method = total === 0 ? 'coupon' : $('#pos-method').value;
+    if (liveFrameId && !document.querySelector('#frame-grid .is-selected')) {
+      const liveCard = frameCards().find((card) => card.dataset.frameId === liveFrameId);
+      if (liveCard) {
+        applyingRemote = true;
+        try {
+          liveCard.click();
+          if (liveFilter) {
+            document.querySelector(`#control-filter-grid [data-filter="${liveFilter}"]`)?.click();
+          }
+        } finally {
+          applyingRemote = false;
+        }
+      }
+    }
+    if (!liveFrameFormat) {
+      toast('The customer must select a frame before payment can be confirmed.');
+      return;
+    }
     posBusy = true;
     renderPos();
     try {
+      // The frame decides the price. Re-price first so a late frame change can't be paid at a stale total.
+      const fresh = (await posRequest({ action: 'cashier-order', booth, pin, id: c.id })).order;
+      if (fresh && (Number(fresh.totalCents) !== Number(posOrder.totalCents)
+        || Number(fresh.baseAmountCents) !== Number(posOrder.baseAmountCents))) {
+        posOrder = fresh;
+        posError = '';
+        toast(`The amount due is now ${formatPHP(fresh.totalCents)}. Check it, then confirm again.`);
+        return;
+      }
+      const total = Number(posOrder.totalCents) || 0;
+      const method = total === 0 ? 'coupon' : $('#pos-method').value;
       const result = await posRequest({
         action: 'mark-paid',
         booth,
@@ -757,6 +1008,25 @@
       posOrder = result.order;
       posError = '';
       toast(`Payment recorded. Receipt ${posOrder.receiptNo}.`);
+      const cards = frameCards();
+      const selectedCard = cards.find((card) => card.classList.contains('is-selected'))
+        || cards.find((card) => card.dataset.frameId === liveFrameId);
+      const frameId = selectedCard?.dataset.frameId || liveFrameId;
+      const frameIndex = cards.findIndex((card) => card.dataset.frameId === frameId);
+      if (frameIndex >= 0) {
+        try {
+          await patch(c.id, {
+            status: 'in_session',
+            frames: cards.map((card, i) => ({ id: card.dataset.frameId, name: cardName(card, i) })),
+            frame_index: frameIndex
+          });
+        } catch (error) {
+          console.warn('Could not set the paid ticket to in-session:', error);
+        }
+      }
+      if ($('#screen-payment')?.classList.contains('is-active')) {
+        $('#btn-continue-to-shoot')?.click();
+      }
       ping();
       await load();
     } catch (error) {

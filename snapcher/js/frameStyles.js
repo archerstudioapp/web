@@ -1,7 +1,8 @@
 /**
 * frameStyles.js
 * ------------------------------------------------
-* Card shapes: 2in x 6in (1:3) strips and 4in x 6in (2:3) full 4R prints.
+* Card shapes: 2in x 6in strips, 6in x 2in horizontal strips, and
+* 4in x 6in full 4R prints.
 *
 * Each frame can have two customizable image layers:
 * Main Background — optional public/frames/<id>/background.svg
@@ -28,6 +29,18 @@
 (function (global) {
   const REF_W = 600;
   const REF_H = 1800;
+  const FRAME_FORMATS = {
+    strip: { width: 600, height: 1800 },
+    'horizontal-strip': { width: 1800, height: 600 },
+    '4r': { width: 1200, height: 1800 }
+  };
+  function getFrameFormat(id) {
+    const format = getFrame(id)?.format;
+    return Object.prototype.hasOwnProperty.call(FRAME_FORMATS, format) ? format : 'strip';
+  }
+  function getFrameDimensions(format) {
+    return FRAME_FORMATS[Object.prototype.hasOwnProperty.call(FRAME_FORMATS, format) ? format : 'strip'];
+  }
   // Shared geometry: Pushed up to the top, thicker side margins,
   // leaving the bottom ~18% completely open for branding.
   function slotLayout(count) {
@@ -49,11 +62,6 @@
     }
     return slotLayout(count).map((rect, i) => ({ ...rect, ...(styles[i] || styles[0] || {}) }));
   }
-  // ---- Reusable photo-filter presets ----------------------------------
-  // Plain CSS `filter` strings (https://developer.mozilla.org/docs/Web/CSS/filter).
-  // Assigned to a frame's `filter` field; applied only to the photo layer
-  // inside each slot via ctx.filter right before it's drawn (see drawSlot).
-  // Mix your own any time — e.g. 'grayscale(1) contrast(1.2) brightness(0.9)'.
   const FILTERS = {
     none: 'none',
     classicBlack: 'grayscale(1) contrast(1.35) brightness(0.92)',
@@ -64,9 +72,15 @@
     noir: 'grayscale(1) contrast(1.5) brightness(0.85)',
     fadedPastel: 'saturate(0.65) brightness(1.08) contrast(0.92)',
     goldenHour: 'sepia(0.25) saturate(1.4) brightness(1.05) hue-rotate(-10deg)',
-    coolBlue: 'saturate(1.1) brightness(1.02) hue-rotate(8deg) contrast(1.05)'
+    coolBlue: 'saturate(1.1) brightness(1.02) hue-rotate(8deg) contrast(1.05)',
+    softPortrait: 'brightness(1.08) contrast(0.94) saturate(0.88)',
+    vivid: 'saturate(1.35) contrast(1.08) brightness(1.02)',
+    matteFilm: 'contrast(0.9) brightness(1.08) saturate(0.82)',
+    warmFilm: 'sepia(0.18) saturate(1.12) contrast(1.05) brightness(1.02)'
   };
-  const BUILTIN_FRAMES = [];
+  const BUILTIN_FRAMES = [
+    
+  ];
   const FRAMES = [];
   function setFrameRegistry(registry) {
     if (!registry || typeof registry !== 'object' || Array.isArray(registry)
@@ -110,9 +124,6 @@
   });
   function getFrame(id) {
     return FRAMES.find((f) => f.id === id) || FRAMES[0] || null;
-  }
-  function getFrameFormat(id) {
-    return getFrame(id)?.format === '4r' ? '4r' : 'strip';
   }
   // ---- Image loading, cached so repeated draws (thumbnails, live preview,
   // final composite) don't re-fetch the same background/overlay file. ----
@@ -180,8 +191,7 @@
   async function drawBackground(ctx, frameId, w, h, opts = {}) {
     const frame = getFrame(frameId);
     if (!frame?.background) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, w, h);
+      ctx.clearRect(0, 0, w, h);
       return;
     }
     const img = await loadImage(frame.background);
@@ -217,8 +227,8 @@
     const frame = getFrame(frameId);
     if (!frame?.slots[index]) return 1 / 3;
     const s = frame.slots[index];
-    const frameWidth = getFrameFormat(frameId) === '4r' ? 1200 : REF_W;
-    return (s.w * frameWidth) / (s.h * REF_H);
+    const dimensions = getFrameDimensions(getFrameFormat(frameId));
+    return (s.w * dimensions.width) / (s.h * dimensions.height);
   }
   /**
   * Draw one photo into slot `index` of `frameId`, on a canvas sized
@@ -281,6 +291,7 @@
     FILTERS,
     getFrame,
     getFrameFormat,
+    getFrameDimensions,
     loadImage,
     preloadFrame,
     drawBackground,

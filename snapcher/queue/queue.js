@@ -20,7 +20,11 @@
     ['noir', 'Noir'],
     ['fadedPastel', 'Faded pastel'],
     ['goldenHour', 'Golden hour'],
-    ['coolBlue', 'Cool blue']
+    ['coolBlue', 'Cool blue'],
+    ['softPortrait', 'Soft portrait'],
+    ['vivid', 'Vivid'],
+    ['matteFilm', 'Matte film'],
+    ['warmFilm', 'Warm film']
   ];
   const $ = (s) => document.querySelector(s);
   const formatTicket = (ticket) => {
@@ -40,7 +44,7 @@
   let pushRegistration = null, pushSubscription = null, pushBusy = false;
   let posOrder = null, posLoadError = '', posEditError = '', posBusy = false;
   let couponDirty = false; // typed but not yet applied
-  const pick = { frame: null, filter: 'none' };
+  const pick = { frame: null, frameId: null, filter: 'none' };
 
   const show = (v) => document.querySelectorAll('[data-view]').forEach((el) => { el.hidden = el.dataset.view !== v; });
   const fail = (m) => { $('#error').textContent = m || ''; $('#error').hidden = !m; };
@@ -75,7 +79,9 @@
   }
 
   async function callPosService(payload) {
-    await window.ARCHER_PRICING_READY;
+    // The server is the pricing authority; a missing local pricing.json must not block checkout.
+    await Promise.resolve(window.ARCHER_PRICING_READY)
+      .catch((error) => console.warn('Local pricing.json is unavailable:', error));
     const response = await fetch(POS_URL, {
       method: 'POST',
       headers: {
@@ -93,6 +99,39 @@
 
   const formatPHP = (cents) => `PHP ${((Number(cents) || 0) / 100).toFixed(2)}`;
 
+  async function updatePickExtraPrints() {
+    if (!me || posBusy || posOrder?.paymentStatus !== 'unpaid') return;
+    const maxExtraPrints = window.ARCHER_PRICING?.maxExtraPrints ?? 10;
+    const rawPrints = Number.parseInt($('#pick-extra-prints').value, 10);
+    const extraPrints = Number.isFinite(rawPrints)
+      ? Math.max(0, Math.min(maxExtraPrints, rawPrints))
+      : 0;
+    $('#pick-extra-prints').value = String(extraPrints);
+    $('#pos-extra-prints').value = String(extraPrints);
+    posBusy = true;
+    posEditError = '';
+    try {
+      const result = await callPosService({
+        action: 'quote',
+        booth,
+        id: me.id,
+        token: me.token,
+        extraPrints,
+        couponCode: $('#pos-coupon-code').value.trim(),
+        frameFormat: selectedFrameFormat()
+      });
+      posOrder = result.order;
+      couponDirty = false;
+      posLoadError = '';
+    } catch (error) {
+      console.error('Could not update the extra-print quantity:', error);
+      posEditError = error.message;
+    } finally {
+      posBusy = false;
+      renderPaymentPanel();
+    }
+  }
+
   function shouldHidePaymentPanel() {
     const activeView = document.querySelector('[data-view]:not([hidden])')?.dataset.view || '';
     return state?.status === 'in_session'
@@ -102,7 +141,52 @@
       || activeView === 'skipped';
   }
 
+  function selectedFrameFormat() {
+    if (hasLook() && phoneLook.frameId) {
+      return ArcherFrames.getFrameFormat(phoneLook.frameId);
+    }
+    // Still browsing: price the frame being previewed so the total follows the choice.
+    if (pick.frameId) return ArcherFrames.getFrameFormat(pick.frameId);
+    if (state?.frame_index != null && Array.isArray(state.frames)) {
+      const frame = state.frames[state.frame_index];
+      const frameId = typeof frame === 'object' ? frame.id : null;
+      if (frameId) return ArcherFrames.getFrameFormat(frameId);
+    }
+    return null;
+  }
+
+  function updateExtraPrintPricingLabel(format) {
+    const effectiveFormat = format || selectedFrameFormat();
+    const pricing = window.ARCHER_PRICING?.forFormat?.(effectiveFormat);
+    const unitCents = pricing?.extraUnitCents;
+    if (!unitCents) return;
+    document.querySelectorAll('.pick-extra-print-label [data-pricing="extra-unit"]')
+      .forEach((element) => {
+        element.textContent = formatPHP(unitCents);
+      });
+  }
+
+  function renderSteps() {
+    let step = 'queue';
+    if (me && state) {
+      if (state.status === 'called') step = hasLook() || posOrder?.paymentStatus === 'paid' ? 'payment' : 'frame';
+      else if (state.status === 'in_session') step = state.frame_index == null ? 'frame' : 'shoot';
+      else if (state.status === 'generating') step = 'generate';
+      else if (state.status === 'done') step = 'done';
+    }
+    const list = $('#steps');
+    list.hidden = !!me && state?.status === 'skipped';
+    const items = [...list.children];
+    const current = items.findIndex((item) => item.dataset.step === step);
+    items.forEach((item, i) => {
+      item.classList.toggle('is-done', i < current || step === 'done');
+      if (i === current) item.setAttribute('aria-current', 'step');
+      else item.removeAttribute('aria-current');
+    });
+  }
+
   function renderPaymentPanel() {
+    renderSteps();
     const panel = $('#customer-pos-card');
     if (!panel) return;
     const hideCompletely = !me || shouldHidePaymentPanel();
@@ -115,6 +199,7 @@
     const controls = panel.querySelector('.pos-customer-controls');
     const totals = panel.querySelector('.pos-customer-totals');
     const extraPrints = $('#pos-extra-prints');
+    const pickExtraPrints = $('#pick-extra-prints');
     const couponCode = $('#pos-coupon-code');
     const updateButton = $('#pos-update-order');
     const receipt = $('#pos-customer-receipt');
@@ -131,9 +216,13 @@
     if (totals) totals.hidden = isPaid;
     extraPrints.disabled = !editable;
     couponCode.disabled = !editable;
+    pickExtraPrints.disabled = posBusy || isPaid;
     updateButton.disabled = !editable;
     if (document.activeElement !== extraPrints && posOrder) {
       extraPrints.value = String(posOrder.extraPrints ?? 0);
+    }
+    if (document.activeElement !== pickExtraPrints && posOrder) {
+      pickExtraPrints.value = String(posOrder.extraPrints ?? 0);
     }
     if (!couponDirty && posOrder) {
       couponCode.value = posOrder.couponCode || '';
@@ -146,6 +235,7 @@
       status.textContent = posLoadError
         ? 'The payment service is not ready. Please ask the booth attendant for help.'
         : 'Loading your order…';
+      updateExtraPrintPricingLabel();
       $('#pos-customer-subtotal').textContent = '—';
       $('#pos-customer-discount').textContent = '—';
       $('#pos-customer-total').textContent = '—';
@@ -153,11 +243,17 @@
       return;
     }
 
+    if (posOrder.baseAmountCents != null) {
+      panel.querySelector('.pos-customer-totals [data-pricing="base"]').textContent = formatPHP(posOrder.baseAmountCents);
+    }
     $('#pos-customer-subtotal').textContent = formatPHP(posOrder.subtotalCents);
     const extraUnitCents = posOrder.extraPrintUnitCents != null
       && Number.isSafeInteger(Number(posOrder.extraPrintUnitCents))
       ? Number(posOrder.extraPrintUnitCents)
-      : window.ARCHER_PRICING.extraPrintUnitCents;
+      : window.ARCHER_PRICING?.extraPrintUnitCents ?? 0;
+    updateExtraPrintPricingLabel();
+    const unitLabel = panel.querySelector('label [data-pricing="extra-unit"]');
+    if (unitLabel) unitLabel.textContent = formatPHP(extraUnitCents);
     const extraTotalCents = posOrder.extraPrintTotalCents != null
       && Number.isSafeInteger(Number(posOrder.extraPrintTotalCents))
       ? Number(posOrder.extraPrintTotalCents)
@@ -206,7 +302,9 @@
     } else {
       status.textContent = quoteDirty
         ? 'Order details changed. Apply the coupon or update the order before payment.'
-        : 'Awaiting payment at the booth. Frame selection opens only after the cashier confirms payment.';
+        : (!hasLook() && ['waiting', 'called'].includes(state?.status))
+        ? 'Your total depends on the frame you choose. Pick your frame when your number is called, then pay the cashier.'
+        : 'Awaiting payment at the booth. Pay the cashier at the booth by cash or GCash.';
       receipt.hidden = true;
     }
   }
@@ -224,7 +322,8 @@
         action: 'receipt',
         booth,
         id: me.id,
-        token: me.token
+        token: me.token,
+        frameFormat: selectedFrameFormat()
       });
       posOrder = result.order || null;
       posLoadError = '';
@@ -255,7 +354,8 @@
         id: me.id,
         token: me.token,
         extraPrints,
-        couponCode: enteredCoupon
+        couponCode: enteredCoupon,
+        frameFormat: selectedFrameFormat()
       });
       posOrder = result.order;
       couponDirty = false;
@@ -270,6 +370,7 @@
   }
 
   $('#pos-extra-prints').addEventListener('change', updatePosOrder);
+  $('#pick-extra-prints').addEventListener('change', updatePickExtraPrints);
   $('#pos-update-order').addEventListener('click', updatePosOrder);
   $('#pos-coupon-code').addEventListener('input', (event) => {
     event.target.value = event.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -397,10 +498,65 @@
     .on('broadcast', { event: 'ping' }, () => refresh())
     .subscribe();
   const send = (event, payload) => channel.send({ type: 'broadcast', event, payload });
+  // Frame chosen on this phone while 'called'. Resent until the booth starts the
+  // session, because the booth only listens after the attendant presses Start.
+  // The chosen look is kept in localStorage so a reload or an app switch (for example to pay by
+  // GCash) does not lose it. `applied` is set once the booth confirms it applied the frame + filter.
+  const LOOK_KEY = `archer-look-${booth}`;
+  let phoneLook = null, lookTimer = null;
+  try { phoneLook = JSON.parse(localStorage.getItem(LOOK_KEY)); } catch { /* no saved look */ }
+  const hasLook = () => !!me && phoneLook?.ticketId === me.id;
+  function persistLook() {
+    try { localStorage.setItem(LOOK_KEY, JSON.stringify(phoneLook)); } catch { /* storage blocked */ }
+  }
+  function saveLook(look) {
+    phoneLook = look;
+    persistLook();
+  }
+  function clearLook() {
+    phoneLook = null;
+    clearInterval(lookTimer);
+    lookTimer = null;
+    try { localStorage.removeItem(LOOK_KEY); } catch { /* storage blocked */ }
+  }
+  // Resent until the booth confirms, because the booth only listens after Start is pressed.
+  function ensureLookTimer() {
+    if (lookTimer || !hasLook() || phoneLook.applied || state?.status !== 'called') return;
+    lookTimer = setInterval(sendLook, 3000);
+    sendLook();
+  }
+  function sendLook() {
+    if (!hasLook() || phoneLook.applied || state?.status !== 'called') {
+      clearInterval(lookTimer);
+      lookTimer = null;
+      return;
+    }
+    cmd('frame', { frameId: phoneLook.frameId, filter: phoneLook.filter });
+  }
+  function renderLookSummary() {
+    const summary = $('#look-summary');
+    const change = $('#change-look');
+    if (!summary) return;
+    if (!hasLook()) {
+      summary.hidden = true;
+      if (change) change.hidden = true;
+      return;
+    }
+    const filterEntry = FILTERS.find(([id]) => id === phoneLook.filter);
+    const filterLabel = filterEntry ? filterEntry[1] : 'Original';
+    summary.textContent = phoneLook.applied
+      ? `${phoneLook.frameName} · ${filterLabel} is set at the booth. Pay the cashier to continue.`
+      : `${phoneLook.frameName} · ${filterLabel}. Sending your choice to the booth…`;
+    summary.hidden = false;
+    if (change) change.hidden = !!phoneLook.applied;
+  }
+
   const cmd = (action, data = {}) => {
     if (!me) return;
     const payload = { id: me.id, token: me.token, action, data };
     if (!ticketChannel || !ticketChannelReady) {
+      // Only the newest frame choice matters; avoid flooding the queue while offline.
+      if (action === 'frame') pendingCommands = pendingCommands.filter((item) => item.action !== 'frame');
       pendingCommands.push(payload);
       return;
     }
@@ -422,7 +578,7 @@
   }
 
   function updateTicketChannel() {
-    if (!me || state?.status !== 'in_session') {
+    if (!me || !['called', 'in_session'].includes(state?.status)) {
       closeTicketChannel();
       return;
     }
@@ -431,6 +587,47 @@
     closeTicketChannel();
     ticketChannelName = name;
     const scoped = sb.channel(name)
+      .on('broadcast', { event: 'look-applied' }, ({ payload }) => {
+        if (!me || payload.id !== me.id || !hasLook()) return;
+        phoneLook.applied = true;
+        persistLook();
+        clearInterval(lookTimer);
+        lookTimer = null;
+        if (state) render();
+      })
+      .on('broadcast', { event: 'booth-ready' }, ({ payload }) => {
+        // The booth just opened this ticket: send it whatever was chosen so far.
+        if (!me || payload.id !== me.id || state?.status !== 'called') return;
+        if (hasLook() && !phoneLook.applied) sendLook();
+        else if (!hasLook() && pick.frameId) {
+          cmd('preview', { frameId: pick.frameId, filter: pick.filter });
+          cmd('filter', { filter: pick.filter });
+        }
+      })
+      .on('broadcast', { event: 'look-sync' }, ({ payload }) => {
+        // The attendant chose or changed the look on the control panel.
+        if (!me || payload.id !== me.id || state?.status !== 'called') return;
+        const frame = ArcherFrames.FRAMES.find((item) => item.id === payload.frameId);
+        if (!frame) return;
+        const filter = FILTERS.some(([id]) => id === payload.filter) ? payload.filter : 'none';
+        pick.frameId = frame.id;
+        pick.filter = filter;
+        saveLook({ ticketId: me.id, frameId: frame.id, frameName: frame.name, filter, applied: true });
+        clearInterval(lookTimer);
+        lookTimer = null;
+        refreshPosOrder().finally(() => { if (state) render(); });
+      })
+      .on('broadcast', { event: 'photo-selection' }, ({ payload }) => {
+        if (!me || payload.id !== me.id || !Array.isArray(payload.indices)) return;
+        const requiredCount = requiredPhonePrintCount();
+        const indices = Array.from(new Set(payload.indices));
+        if (!requiredCount || indices.length !== requiredCount
+          || indices.some((index) => !Number.isInteger(index) || index < 0 || index >= SHOT_COUNT)) return;
+        selectedPhoneShotIndices = new Set(indices);
+        phoneSelectionSubmitted = true;
+        renderPhonePhotoSelection();
+        if (state) render();
+      })
       .on('broadcast', { event: 'capture-progress' }, ({ payload }) => {
         if (!me || payload.id !== me.id) return;
         if (phoneRetakePendingIndex !== null && payload.previewIndex === phoneRetakePendingIndex) {
@@ -488,11 +685,14 @@
     state = data;
     updateTicketChannel();
     await refreshPosOrder();
+    // The ticket may have been forgotten (or replaced) while the order was loading.
+    if (!state || !me) return;
     render();
   }
 
   function render() {
     const s = state;
+    if (!s) return;
     updatePushControls();
     const changed = s.status !== lastStatus;
     lastStatus = s.status;
@@ -516,10 +716,23 @@
       show('wait');
     } else if (s.status === 'called') {
       if (changed) startCallAlert();
-      show('called');
+      if (posOrder?.paymentStatus === 'paid') {
+        stopCallAlert();
+        if (changed) setShots(0);
+        show('shoot');
+      } else if (!hasLook()) {
+        if (changed || !$('#frame-list').children.length) {
+          buildPicker(ArcherFrames.FRAMES.map((frame) => ({ id: frame.id, name: frame.name })));
+        }
+        show('pick');
+      } else {
+        ensureLookTimer();
+        renderLookSummary();
+        show('called');
+      }
     } else if (s.status === 'in_session') {
       stopCallAlert();
-      if (s.frame_index == null) { if (changed) buildPicker(s.frames || []); show('pick'); }
+      if (s.frame_index == null && !hasLook()) { if (changed) buildPicker(s.frames || []); show('pick'); }
       else {
         if (changed) setShots(0);
         show('shoot');
@@ -538,6 +751,7 @@
       show('gen');
     } else if (s.status === 'done') {
       if (changed) buzz([80, 60, 80]);
+      clearLook();
       uploadFailure = null;
       uploadWaiting = false;
       stopCallAlert();
@@ -547,6 +761,7 @@
       show('done');
     } else if (s.status === 'skipped') {
       stopCallAlert();
+      clearLook();
       if (uploadFailure) {
         $('#gen-title').textContent = 'Photos need attention';
         $('#gen-message').textContent = `${uploadFailure} You can join the line again to try once more.`;
@@ -648,7 +863,9 @@
       pushSubscription = null;
     }
     closeTicketChannel();
+    clearLook();
     localStorage.removeItem(KEY);
+    pick.frame = null; pick.frameId = null; pick.filter = 'none';
     me = null; state = null; lastStatus = null; shots = 0; uploadFailure = null; uploadWaiting = false;
     posOrder = null; posLoadError = ''; posEditError = '';
     updatePushControls();
@@ -660,8 +877,25 @@
   document.querySelectorAll('.js-again').forEach((b) => b.addEventListener('click', () => { forget(); show('join'); renderPaymentPanel(); }));
 
   // ---------- Frame + filter ----------
+  function framePriceLabel(format) {
+    const price = window.ARCHER_PRICING?.forFormat?.(format);
+    return price ? formatPHP(price.baseCents) : '';
+  }
+
+  function fillFramePrices() {
+    document.querySelectorAll('[data-price-format]').forEach((element) => {
+      element.textContent = framePriceLabel(element.dataset.priceFormat);
+    });
+  }
+  Promise.resolve(window.ARCHER_PRICING_READY).then(() => {
+    fillFramePrices();
+    updateExtraPrintPricingLabel();
+  }).catch(() => { /* prices stay blank */ });
+
+  // `frames` holds { id, name } objects. Plain names are accepted for the old in-session picker.
   function buildPicker(frames) {
     pick.frame = null;
+    pick.frameId = null;
     const list = $('#frame-list');
     list.innerHTML = '';
     const choices = ArcherFrames.FRAMES.length
@@ -677,11 +911,16 @@
       const b = document.createElement('button');
       const frameData = typeof frame === 'string' ? { name: frame } : frame;
       const name = frameData.name || `Frame ${i + 1}`;
-      const frameDefinition = ArcherFrames.FRAMES.find((item) => item.name === name);
+      // Match by id first; names can repeat and differ between booth and phone.
+      const frameDefinition = (frameData.id && ArcherFrames.FRAMES.find((item) => item.id === frameData.id))
+        || ArcherFrames.FRAMES.find((item) => item.name === name);
       const photoCount = frameDefinition?.slots.length;
-      const formatLabel = frameDefinition
-        ? ArcherFrames.getFrameFormat(frameDefinition.id) === '4r' ? 'full 4R print' : '2×6 strip'
-        : '';
+      const format = frameDefinition ? ArcherFrames.getFrameFormat(frameDefinition.id) : null;
+      const formatLabel = format === '4r'
+        ? 'full 4R print'
+        : format === 'horizontal-strip'
+          ? '6×2 horizontal strip'
+          : format ? '2×6 strip' : '';
       const photoLabel = photoCount
         ? `${photoCount} photo${photoCount === 1 ? '' : 's'} · ${formatLabel}`
         : '';
@@ -693,18 +932,15 @@
       const previewImage = document.createElement('img');
       preview.appendChild(previewImage);
       if (frameData.preview) previewImage.src = frameData.preview;
-      else {
-        const definition = window.ArcherFrames?.FRAMES.find((item) => item.name === name);
-        if (definition) {
-          renderFramePreview(previewImage, definition.id).catch((error) => {
-            console.error('Could not render queue frame preview:', error);
-            previewImage.remove();
-            preview.classList.add('frame-choice__placeholder');
-          });
-        } else {
+      else if (frameDefinition) {
+        renderFramePreview(previewImage, frameDefinition.id).catch((error) => {
+          console.error('Could not render queue frame preview:', error);
           previewImage.remove();
           preview.classList.add('frame-choice__placeholder');
-        }
+        });
+      } else {
+        previewImage.remove();
+        preview.classList.add('frame-choice__placeholder');
       }
       b.appendChild(preview);
       const title = document.createElement('span');
@@ -716,12 +952,25 @@
         count.className = 'frame-choice__count';
         count.textContent = photoLabel;
         b.appendChild(count);
+        const price = document.createElement('span');
+        price.className = 'frame-choice__count frame-choice__price';
+        price.dataset.priceFormat = format;
+        price.textContent = framePriceLabel(format);
+        b.appendChild(price);
       }
       b.onclick = () => {
         pick.frame = i;
+        pick.frameId = frameDefinition?.id || null;
         list.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
-        $('#lock-btn').disabled = false;
-        cmd('preview', { index: i }); // live preview on the display
+        $('#lock-btn').disabled = !pick.frameId;
+        updateExtraPrintPricingLabel(format);
+        // Live preview on the display, by id so booth and phone registries can differ.
+        if (pick.frameId) {
+          cmd('preview', { frameId: pick.frameId, filter: pick.filter });
+          cmd('filter', { filter: pick.filter });
+          // Re-price this frame right away (4R costs more than strips).
+          refreshPosOrder().catch((error) => console.error('Could not re-price the frame:', error));
+        }
       };
       list.appendChild(b);
     });
@@ -747,17 +996,22 @@
         pick.filter = id;
         fl.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
         cmd('filter', { filter: id });
+        if (pick.frameId) cmd('preview', { frameId: pick.frameId, filter: id });
       };
       fl.appendChild(b);
     });
     $('#lock-btn').disabled = true;
+    fillFramePrices();
+    updateExtraPrintPricingLabel();
   }
 
   async function renderFramePreview(img, frameId) {
     const frame = ArcherFrames.getFrame(frameId);
     const canvas = document.createElement('canvas');
-    canvas.height = 540;
-    canvas.width = ArcherFrames.getFrameFormat(frameId) === '4r' ? 360 : 180;
+    const dimensions = ArcherFrames.getFrameDimensions(ArcherFrames.getFrameFormat(frameId));
+    const scale = 540 / Math.max(dimensions.width, dimensions.height);
+    canvas.width = Math.round(dimensions.width * scale);
+    canvas.height = Math.round(dimensions.height * scale);
     const ctx = canvas.getContext('2d');
     await ArcherFrames.drawBackground(ctx, frameId, canvas.width, canvas.height);
     const placeholder = ArcherFrames.getPlaceholderImage();
@@ -769,8 +1023,24 @@
   }
 
   $('#lock-btn').addEventListener('click', async () => {
-    if (pick.frame == null) return;
+    if (pick.frame == null || !pick.frameId) return;
     $('#lock-btn').disabled = true;
+    if (state?.status === 'called') {
+      const frame = ArcherFrames.FRAMES.find((item) => item.id === pick.frameId);
+      if (!frame) {
+        $('#lock-btn').disabled = false;
+        return fail('That frame is unavailable. Please choose another.');
+      }
+      clearInterval(lookTimer);
+      lookTimer = null;
+      saveLook({ ticketId: me.id, frameId: frame.id, frameName: frame.name, filter: pick.filter, applied: false });
+      refreshPosOrder().catch((error) => {
+        console.error('Could not refresh the look price:', error);
+      });
+      ensureLookTimer();
+      render();
+      return;
+    }
     const { error } = await sb.rpc('choose_frame', { p_id: me.id, p_token: me.token, p_frame: pick.frame, p_filter: pick.filter });
     if (error) { $('#lock-btn').disabled = false; return fail('Couldn’t save your choice. Tap again.'); }
     cmd('frame', { index: pick.frame, filter: pick.filter });
@@ -831,9 +1101,20 @@
   function requiredPhonePrintCount() {
     const selected = state?.frames?.[state.frame_index];
     const name = typeof selected === 'string' ? selected : selected?.name;
-    const frame = ArcherFrames.FRAMES.find((item) => item.name === name);
+    let frame = ArcherFrames.FRAMES.find((item) => item.name === name);
+    // Fall back to the look chosen on this phone when the booth's frame name is unknown here.
+    if (!frame && hasLook()) frame = ArcherFrames.FRAMES.find((item) => item.id === phoneLook.frameId);
     return frame ? frame.slots.length : null;
   }
+
+  $('#change-look')?.addEventListener('click', () => {
+    // Only possible until the booth has applied the look and moved on to payment.
+    if (!hasLook() || phoneLook.applied) return;
+    clearLook();
+    buildPicker(ArcherFrames.FRAMES.map((frame) => ({ id: frame.id, name: frame.name })));
+    show('pick');
+    renderPaymentPanel();
+  });
 
   document.querySelectorAll('[data-shot-preview]').forEach((button) => {
     button.addEventListener('click', () => togglePhoneShotSelection(Number(button.dataset.shotPreview)));
