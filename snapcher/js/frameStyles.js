@@ -201,7 +201,50 @@
     const frame = getFrame(frameId);
     if (!frame?.overlay) return;
     const img = await loadImage(frame.overlay);
-    (opts.fit === 'contain' ? drawContained : drawStretched)(ctx, img, 0, 0, w, h);
+    const chroma = frame.overlayChromaKey;
+    if (!chroma?.enabled) {
+      (opts.fit === 'contain' ? drawContained : drawStretched)(ctx, img, 0, 0, w, h);
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w));
+    canvas.height = Math.max(1, Math.round(h));
+    const keyCtx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!keyCtx) {
+      (opts.fit === 'contain' ? drawContained : drawStretched)(ctx, img, 0, 0, w, h);
+      return;
+    }
+    (opts.fit === 'contain' ? drawContained : drawStretched)(keyCtx, img, 0, 0, canvas.width, canvas.height);
+    const pixels = keyCtx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = pixels.data;
+    const hex = /^#[0-9a-fA-F]{6}$/.test(String(chroma.color || ''))
+      ? String(chroma.color).toUpperCase()
+      : '#00FF00';
+    const kr = parseInt(hex.slice(1, 3), 16);
+    const kg = parseInt(hex.slice(3, 5), 16);
+    const kb = parseInt(hex.slice(5, 7), 16);
+    const similarity = Math.max(0, Math.min(100, Number(chroma.similarity ?? 35)));
+    const softness = Math.max(0, Math.min(100, Number(chroma.softness ?? 12)));
+    const threshold = Math.max(1, 441.672955 * similarity / 100);
+    const softnessDistance = threshold * softness / 100;
+    const inner = Math.max(0, threshold - softnessDistance);
+    const outer = threshold + softnessDistance;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0) continue;
+      const distance = Math.sqrt(
+        (data[i] - kr) ** 2 +
+        (data[i + 1] - kg) ** 2 +
+        (data[i + 2] - kb) ** 2
+      );
+      if (distance <= inner) {
+        data[i + 3] = 0;
+      } else if (distance < outer) {
+        const blend = (distance - inner) / Math.max(1, outer - inner);
+        data[i + 3] = Math.round(data[i + 3] * blend);
+      }
+    }
+    keyCtx.putImageData(pixels, 0, 0);
+    ctx.drawImage(canvas, 0, 0);
   }
   function preloadFrame(frameId) {
     const frame = getFrame(frameId);
@@ -229,6 +272,57 @@
     const s = frame.slots[index];
     const dimensions = getFrameDimensions(getFrameFormat(frameId));
     return (s.w * dimensions.width) / (s.h * dimensions.height);
+  }
+  function formatStampDate(date) {
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = date.toLocaleDateString('en-US', { month: 'short' }).replace('.', '').toUpperCase();
+    const year = String(date.getFullYear()).slice(-2);
+    return `${day}${month}${year}`;
+  }
+  function drawStamp(ctx, frameId, canvasW, canvasH, stampData = {}) {
+    const frame = getFrame(frameId);
+    if (!frame) return;
+    const stamps = Array.isArray(frame.stamps) && frame.stamps.length
+      ? frame.stamps
+      : (frame.stamp ? [frame.stamp] : []);
+    const now = stampData.date instanceof Date ? stampData.date : new Date();
+    const queueNumber = String(stampData.queueNumber || '').trim();
+    const photoCode = String(stampData.photoCode || stampData.sessionNumber || '').trim();
+    const sessionNumber = queueNumber || photoCode;
+    const dimensions = getFrameDimensions(getFrameFormat(frameId));
+    const scale = Math.max(canvasW / dimensions.width, canvasH / dimensions.height);
+    stamps.forEach((stamp) => {
+      if (stamp?.enabled !== true) return;
+      const values = {
+        DATE: stamp.date ? formatStampDate(now) : '',
+        TIME: stamp.time ? now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
+        SESSION: stamp.session && sessionNumber ? `Session ${sessionNumber}` : '',
+        PHOTO_CODE: photoCode,
+        QUEUE: queueNumber,
+        NAME: String(stampData.name || '').trim(),
+        SECTION: String(stampData.section || '').trim()
+      };
+      let stampText = String(stamp.template || '{{DATE}}  {{TIME}}\n{{SESSION}}');
+      Object.entries(values).forEach(([key, value]) => {
+        stampText = stampText.split(`{{${key}}}`).join(value);
+      });
+      stampText = stampText.replace(/[ \t]*\n[ \t]*\n+/g, '\n').replace(/[ \t]+$/gm, '').trim();
+      if (!stampText) return;
+      const cx = canvasW * Math.max(0, Math.min(100, Number(stamp.x ?? 50))) / 100;
+      const cy = canvasH * Math.max(0, Math.min(100, Number(stamp.y ?? 96))) / 100;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((Math.max(-180, Math.min(180, Number(stamp.rotation ?? 0))) * Math.PI) / 180);
+      ctx.font = `${Math.max(8, Math.min(200, Number(stamp.size ?? 28))) * scale}px "${stamp.font || 'Arial'}", sans-serif`;
+      ctx.fillStyle = stamp.color || '#000000';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const lines = stampText.split('\n');
+      const lineHeight = (Math.max(8, Math.min(200, Number(stamp.size ?? 28))) * scale) * 1.25;
+      const startY = -((lines.length - 1) * lineHeight) / 2;
+      lines.forEach((line, index) => ctx.fillText(line, 0, startY + index * lineHeight));
+      ctx.restore();
+    });
   }
   /**
   * Draw one photo into slot `index` of `frameId`, on a canvas sized
@@ -300,6 +394,7 @@
     getSlotAspect,
     getSlotAspectRatio: getSlotAspect, // alias
     drawImageCover,
+    drawStamp,
     drawSlot,
     getPlaceholderImage
   };

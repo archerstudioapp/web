@@ -45,6 +45,7 @@
   let posOrder = null, posLoadError = '', posEditError = '', posBusy = false;
   let couponDirty = false; // typed but not yet applied
   const pick = { frame: null, frameId: null, filter: 'none' };
+  let activeFrameCategory = 'All';
 
   const show = (v) => document.querySelectorAll('[data-view]').forEach((el) => { el.hidden = el.dataset.view !== v; });
   const fail = (m) => { $('#error').textContent = m || ''; $('#error').hidden = !m; };
@@ -893,14 +894,65 @@
   }).catch(() => { /* prices stay blank */ });
 
   // `frames` holds { id, name } objects. Plain names are accepted for the old in-session picker.
+  function frameCategory(frame) {
+    const explicit = String(frame?.category || '').trim();
+    if (explicit) return explicit;
+    return String(frame?.id || '').startsWith('classic-') ? 'Classic' : 'Custom';
+  }
+
+  function incrementFrameUsage(frameId) {
+    if (!frameId) return;
+    fetch(`/api/frames/${encodeURIComponent(frameId)}/use`, { method: 'POST' })
+      .catch((error) => console.error('Could not update frame usage:', error));
+  }
+
   function buildPicker(frames) {
     pick.frame = null;
     pick.frameId = null;
     const list = $('#frame-list');
     list.innerHTML = '';
-    const choices = ArcherFrames.FRAMES.length
+    const categoryTabs = $('#frame-category-tabs');
+    if (categoryTabs) {
+      const remaining = Array.from(new Set(ArcherFrames.FRAMES.map(frameCategory)))
+        .filter((category) => category !== 'Classic')
+        .sort((a, b) => a.localeCompare(b));
+      const hasPopularFrames = ArcherFrames.FRAMES.some((frame) => (Number(frame.usage) || 0) > 0);
+      const categories = ['All', ...(hasPopularFrames ? ['Most Popular'] : []), 'Classic', ...remaining];
+      if (!categories.includes(activeFrameCategory)) activeFrameCategory = 'All';
+      categoryTabs.replaceChildren();
+      categories.forEach((category) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = category;
+        button.classList.toggle('is-active', activeFrameCategory === category);
+        button.addEventListener('click', () => {
+          activeFrameCategory = category;
+          categoryTabs.querySelectorAll('button').forEach((item) => item.classList.remove('is-active'));
+          button.classList.add('is-active');
+          list.querySelectorAll('.frame-choice').forEach((card) => {
+            card.hidden = category !== 'All'
+              && !(category === 'Most Popular'
+                ? card.dataset.popular === 'true'
+                : card.dataset.category === category);
+          });
+        });
+        categoryTabs.appendChild(button);
+      });
+    }
+    let choices = ArcherFrames.FRAMES.length
       ? (frames.length ? frames : ['Booth default'])
       : [];
+    if (frames.length) {
+      choices = [...choices].sort((a, b) => {
+        const aId = typeof a === 'object' ? a.id : null;
+        const bId = typeof b === 'object' ? b.id : null;
+        const aFrame = ArcherFrames.FRAMES.find((item) => item.id === aId)
+          || ArcherFrames.FRAMES.find((item) => item.name === a.name);
+        const bFrame = ArcherFrames.FRAMES.find((item) => item.id === bId)
+          || ArcherFrames.FRAMES.find((item) => item.name === b.name);
+        return (Number(bFrame?.usage) || 0) - (Number(aFrame?.usage) || 0);
+      });
+    }
     if (choices.length === 0) {
       const emptyState = document.createElement('p');
       emptyState.className = 'muted';
@@ -925,6 +977,12 @@
         ? `${photoCount} photo${photoCount === 1 ? '' : 's'} · ${formatLabel}`
         : '';
       b.className = 'choice frame-choice'; b.setAttribute('aria-pressed', 'false');
+      b.dataset.category = frameCategory(frameDefinition);
+      b.dataset.popular = String((Number(frameDefinition?.usage) || 0) > 0);
+      b.hidden = activeFrameCategory !== 'All'
+        && !(activeFrameCategory === 'Most Popular'
+          ? b.dataset.popular === 'true'
+          : b.dataset.category === activeFrameCategory);
       if (photoCount) b.setAttribute('aria-label', `${name}, ${photoLabel}`);
       const preview = document.createElement('span');
       preview.className = 'frame-choice__preview';
@@ -1019,6 +1077,7 @@
       ArcherFrames.drawSlot(ctx, frameId, i, placeholder, canvas.width, canvas.height);
     }
     await ArcherFrames.drawOverlay(ctx, frameId, canvas.width, canvas.height);
+    ArcherFrames.drawStamp(ctx, frameId, canvas.width, canvas.height, { sessionNumber: 'PREVIEW' });
     img.src = canvas.toDataURL('image/jpeg', 0.65);
   }
 
@@ -1031,6 +1090,7 @@
         $('#lock-btn').disabled = false;
         return fail('That frame is unavailable. Please choose another.');
       }
+      incrementFrameUsage(frame.id);
       clearInterval(lookTimer);
       lookTimer = null;
       saveLook({ ticketId: me.id, frameId: frame.id, frameName: frame.name, filter: pick.filter, applied: false });
@@ -1043,6 +1103,7 @@
     }
     const { error } = await sb.rpc('choose_frame', { p_id: me.id, p_token: me.token, p_frame: pick.frame, p_filter: pick.filter });
     if (error) { $('#lock-btn').disabled = false; return fail('Couldn’t save your choice. Tap again.'); }
+    incrementFrameUsage(pick.frameId);
     cmd('frame', { index: pick.frame, filter: pick.filter });
     state.frame_index = pick.frame;
     lastStatus = null; // force shoot-view reset
