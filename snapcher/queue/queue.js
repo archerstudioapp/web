@@ -10,22 +10,7 @@
   const KEY = `archer-ticket-${booth}`;
   const POS_URL = new URL('/functions/v1/queue-pos', cfg.url).toString();
   const SHOT_COUNT = 6;
-  const FILTERS = [
-    ['none', 'Original'],
-    ['classicBlack', 'Classic black'],
-    ['blackAndWhite', 'Black & white'],
-    ['sepia', 'Sepia'],
-    ['nostalgic', 'Nostalgic'],
-    ['vintageFilm', 'Vintage film'],
-    ['noir', 'Noir'],
-    ['fadedPastel', 'Faded pastel'],
-    ['goldenHour', 'Golden hour'],
-    ['coolBlue', 'Cool blue'],
-    ['softPortrait', 'Soft portrait'],
-    ['vivid', 'Vivid'],
-    ['matteFilm', 'Matte film'],
-    ['warmFilm', 'Warm film']
-  ];
+  const FILTERS = ArcherFrames.FILTER_PRESETS.map(({ id, label }) => [id, label]);
   const $ = (s) => document.querySelector(s);
   const formatTicket = (ticket) => {
     const value = Number(String(ticket ?? '').replace(/^#/, ''));
@@ -37,14 +22,15 @@
   let me = null;
   try { me = JSON.parse(localStorage.getItem(KEY)); } catch { /* fresh visitor */ }
   let state = null, lastStatus = null, shots = 0, uploadFailure = null, uploadWaiting = false;
-  let shotPreviews = Array(SHOT_COUNT).fill(null), phoneRetakePendingIndex = null, phoneRetakeReady = false;
+  let shotPreviews = Array(SHOT_COUNT).fill(null);
   let selectedPhoneShotIndices = new Set(), phoneSelectionSubmitted = false;
+  let phoneSelectionConfirmed = false, phoneSelectionError = '';
   let ticketChannel = null, ticketChannelName = '', ticketChannelReady = false, pendingCommands = [];
   let callAlertTimer = null, callAudioContext = null;
   let pushRegistration = null, pushSubscription = null, pushBusy = false;
   let posOrder = null, posLoadError = '', posEditError = '', posBusy = false;
   let couponDirty = false; // typed but not yet applied
-  const pick = { frame: null, frameId: null, filter: 'none' };
+  const pick = { frame: null, frameId: null, filter: 'none', filterChosen: false };
   let activeFrameCategory = 'All';
 
   const show = (v) => document.querySelectorAll('[data-view]').forEach((el) => { el.hidden = el.dataset.view !== v; });
@@ -614,9 +600,11 @@
     if (!summary) return;
     if (!hasLook()) {
       summary.hidden = true;
+      summary.dataset.pending = 'false';
       if (change) change.hidden = true;
       return;
     }
+    summary.dataset.pending = String(!phoneLook.applied);
     const filterEntry = FILTERS.find(([id]) => id === phoneLook.filter);
     const filterLabel = filterEntry ? filterEntry[1] : 'Original';
     summary.textContent = phoneLook.applied
@@ -685,12 +673,23 @@
         const frame = ArcherFrames.FRAMES.find((item) => item.id === payload.frameId);
         if (!frame) return;
         const filter = FILTERS.some(([id]) => id === payload.filter) ? payload.filter : 'none';
+        pick.frame = ArcherFrames.FRAMES.findIndex((item) => item.id === frame.id);
         pick.frameId = frame.id;
         pick.filter = filter;
+        pick.filterChosen = true;
+        refreshFramePreviews();
         saveLook({ ticketId: me.id, frameId: frame.id, frameName: frame.name, filter, applied: true });
         clearInterval(lookTimer);
         lookTimer = null;
         refreshPosOrder().finally(() => { if (state) render(); });
+      })
+      .on('broadcast', { event: 'photo-selection-error' }, ({ payload }) => {
+        if (!me || payload.id !== me.id) return;
+        phoneSelectionSubmitted = false;
+        phoneSelectionConfirmed = false;
+        phoneSelectionError =
+          `The booth could not apply your photo selection: ${String(payload.message || 'please review your selection and try again.').slice(0, 180)}`;
+        renderPhonePhotoSelection();
       })
       .on('broadcast', { event: 'photo-selection' }, ({ payload }) => {
         if (!me || payload.id !== me.id || !Array.isArray(payload.indices)) return;
@@ -700,27 +699,15 @@
           || indices.some((index) => !Number.isInteger(index) || index < 0 || index >= SHOT_COUNT)) return;
         selectedPhoneShotIndices = new Set(indices);
         phoneSelectionSubmitted = true;
+        phoneSelectionConfirmed = true;
         renderPhonePhotoSelection();
         if (state) render();
       })
       .on('broadcast', { event: 'capture-progress' }, ({ payload }) => {
         if (!me || payload.id !== me.id) return;
-        if (phoneRetakePendingIndex !== null && payload.previewIndex === phoneRetakePendingIndex) {
-          phoneRetakePendingIndex = null;
-          phoneRetakeReady = false;
-        }
         setShots(payload.shot);
         if (Array.isArray(payload.previews)) renderShotPreviews(payload.previews);
         if (payload.shot > 0) flashPage();
-      })
-      .on('broadcast', { event: 'retake-ready' }, ({ payload }) => {
-        if (!me || payload.id !== me.id || !Number.isInteger(payload.shot)) return;
-        phoneRetakePendingIndex = payload.shot;
-        phoneRetakeReady = true;
-        $('#shutter').disabled = false;
-        $('#shutter').hidden = false;
-        $('#shot-label').textContent = `Tap the shutter to retake shot ${payload.shot + 1}.`;
-        renderPhonePhotoSelection();
       })
       .on('broadcast', { event: 'upload-status' }, ({ payload }) => {
         if (!me || payload.id !== me.id) return;
@@ -775,10 +762,10 @@
     lastStatus = s.status;
     if (changed && s.status === 'in_session') {
       shotPreviews = Array(SHOT_COUNT).fill(null);
-      phoneRetakePendingIndex = null;
-      phoneRetakeReady = false;
       selectedPhoneShotIndices.clear();
       phoneSelectionSubmitted = false;
+      phoneSelectionConfirmed = false;
+      phoneSelectionError = '';
       renderShotPreviews(shotPreviews);
     }
     if (s.status !== 'called') stopCallAlert();
@@ -942,13 +929,16 @@
     closeTicketChannel();
     clearLook();
     localStorage.removeItem(KEY);
-    pick.frame = null; pick.frameId = null; pick.filter = 'none';
+    pick.frame = null; pick.frameId = null; pick.filter = 'none'; pick.filterChosen = false;
     me = null; state = null; lastStatus = null; notifiedKey = null; shots = 0; uploadFailure = null; uploadWaiting = false;
     posOrder = null; posLoadError = ''; posEditError = '';
     updatePushControls();
     renderPaymentPanel();
     shotPreviews = Array(SHOT_COUNT).fill(null);
-    phoneRetakePendingIndex = null;
+    selectedPhoneShotIndices.clear();
+    phoneSelectionSubmitted = false;
+    phoneSelectionConfirmed = false;
+    phoneSelectionError = '';
     renderShotPreviews(shotPreviews);
   }
   document.querySelectorAll('.js-again').forEach((b) => b.addEventListener('click', () => { forget(); show('join'); renderPaymentPanel(); }));
@@ -1053,6 +1043,7 @@
         ? `${photoCount} photo${photoCount === 1 ? '' : 's'} · ${formatLabel}`
         : '';
       b.className = 'choice frame-choice'; b.setAttribute('aria-pressed', 'false');
+      b.dataset.frameId = frameDefinition?.id || '';
       b.dataset.category = frameCategory(frameDefinition);
       b.dataset.popular = String((Number(frameDefinition?.usage) || 0) > 0);
       b.hidden = activeFrameCategory !== 'All'
@@ -1067,7 +1058,7 @@
       preview.appendChild(previewImage);
       if (frameData.preview) previewImage.src = frameData.preview;
       else if (frameDefinition) {
-        renderFramePreview(previewImage, frameDefinition.id).catch((error) => {
+        renderFramePreview(previewImage, frameDefinition.id, pick.filter).catch((error) => {
           console.error('Could not render queue frame preview:', error);
           previewImage.remove();
           preview.classList.add('frame-choice__placeholder');
@@ -1115,37 +1106,60 @@
       list.appendChild(b);
     });
     const fl = $('#filter-list');
-    fl.innerHTML = '';
-    FILTERS.forEach(([id, label]) => {
-      const b = document.createElement('button');
-      b.className = 'choice filter-choice';
-      b.dataset.filter = id;
-      b.setAttribute('aria-label', label);
-      b.setAttribute('aria-pressed', String(id === pick.filter));
-      const swatch = document.createElement('span');
-      swatch.className = 'filter-choice__swatch';
-      swatch.setAttribute('aria-hidden', 'true');
-      const selectedIcon = document.createElement('i');
-      selectedIcon.className = 'ri-check-line filter-choice__check';
-      selectedIcon.setAttribute('aria-hidden', 'true');
-      swatch.appendChild(selectedIcon);
-      const caption = document.createElement('span');
-      caption.textContent = label;
-      b.append(swatch, caption);
-      b.onclick = () => {
-        pick.filter = id;
-        fl.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
-        cmd('filter', { filter: id });
-        if (pick.frameId) cmd('preview', { frameId: pick.frameId, filter: id });
-      };
-      fl.appendChild(b);
+    fl.replaceChildren();
+    [
+      { kind: 'photo', label: 'Photo presets' },
+      { kind: 'webgl', label: 'Live WebGL effects' }
+    ].forEach((group) => {
+      const presets = ArcherFrames.FILTER_PRESETS.filter((preset) => preset.kind === group.kind);
+      const section = document.createElement('details');
+      section.className = 'filter-choice-group';
+      section.open = group.kind === 'photo';
+      const heading = document.createElement('summary');
+      heading.className = 'filter-choice-group__title';
+      heading.textContent = group.label;
+      const options = document.createElement('div');
+      options.className = 'filter-choice-group__options';
+      presets.forEach((preset) => {
+        const b = document.createElement('button');
+        b.className = 'choice filter-choice';
+        b.dataset.filter = preset.id;
+        b.setAttribute('aria-label', preset.label);
+        b.setAttribute('aria-pressed', String(pick.filterChosen && preset.id === pick.filter));
+        b.title = preset.kind === 'webgl'
+          ? 'Live preview and captured photos use this WebGL effect.'
+          : 'Applied to the live preview and finished photos.';
+        const swatch = document.createElement('span');
+        swatch.className = 'filter-choice__swatch';
+        swatch.style.background = preset.swatch;
+        swatch.setAttribute('aria-hidden', 'true');
+        const selectedIcon = document.createElement('i');
+        selectedIcon.className = 'ri-check-line filter-choice__check';
+        selectedIcon.setAttribute('aria-hidden', 'true');
+        swatch.appendChild(selectedIcon);
+        const caption = document.createElement('span');
+        caption.textContent = preset.label;
+        b.append(swatch, caption);
+        b.onclick = () => {
+          pick.filter = preset.id;
+          pick.filterChosen = true;
+          $('#filter-required-status').hidden = true;
+          fl.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
+          cmd('filter', { filter: preset.id });
+          if (pick.frameId) cmd('preview', { frameId: pick.frameId, filter: preset.id });
+          refreshFramePreviews();
+        };
+        options.appendChild(b);
+      });
+      section.append(heading, options);
+      fl.appendChild(section);
     });
     $('#lock-btn').disabled = true;
     fillFramePrices();
     updateExtraPrintPricingLabel();
   }
 
-  async function renderFramePreview(img, frameId) {
+  async function renderFramePreview(img, frameId, filter = pick.filter) {
     const frame = ArcherFrames.getFrame(frameId);
     const canvas = document.createElement('canvas');
     const dimensions = ArcherFrames.getFrameDimensions(ArcherFrames.getFrameFormat(frameId));
@@ -1156,15 +1170,32 @@
     await ArcherFrames.drawBackground(ctx, frameId, canvas.width, canvas.height);
     const placeholder = ArcherFrames.getPlaceholderImage();
     for (let i = 0; i < frame.slots.length; i++) {
-      ArcherFrames.drawSlot(ctx, frameId, i, placeholder, canvas.width, canvas.height);
+      ArcherFrames.drawSlot(ctx, frameId, i, placeholder, canvas.width, canvas.height, filter);
     }
     await ArcherFrames.drawOverlay(ctx, frameId, canvas.width, canvas.height);
     ArcherFrames.drawStamp(ctx, frameId, canvas.width, canvas.height, { sessionNumber: 'PREVIEW' });
     img.src = canvas.toDataURL('image/jpeg', 0.65);
   }
 
+  function refreshFramePreviews() {
+    document.querySelectorAll('#frame-list .frame-choice[data-frame-id]').forEach((button) => {
+      const image = button.querySelector('.frame-choice__preview img');
+      if (!image) return;
+      renderFramePreview(image, button.dataset.frameId, pick.filter).catch((error) => {
+        console.error('Could not update the filtered frame preview:', error);
+      });
+    });
+  }
+
   $('#lock-btn').addEventListener('click', async () => {
     if (pick.frame == null || !pick.frameId) return;
+    if (!pick.filterChosen) {
+      const filterList = $('#filter-list');
+      $('#filter-required-status').hidden = false;
+      filterList.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      filterList.querySelector('[data-filter]')?.focus({ preventScroll: true });
+      return;
+    }
     $('#lock-btn').disabled = true;
     if (state?.status === 'called') {
       const frame = ArcherFrames.FRAMES.find((item) => item.id === pick.frameId);
@@ -1183,8 +1214,27 @@
       render();
       return;
     }
-    const { error } = await sb.rpc('choose_frame', { p_id: me.id, p_token: me.token, p_frame: pick.frame, p_filter: pick.filter });
-    if (error) { $('#lock-btn').disabled = false; return fail('Couldn’t save your choice. Tap again.'); }
+    const lockButton = $('#lock-btn');
+    lockButton.classList.add('is-processing');
+    lockButton.setAttribute('aria-busy', 'true');
+    lockButton.textContent = 'Saving your look…';
+    try {
+      const { error } = await sb.rpc('choose_frame', {
+        p_id: me.id,
+        p_token: me.token,
+        p_frame: pick.frame,
+        p_filter: pick.filter
+      });
+      if (error) throw error;
+    } catch (error) {
+      lockButton.disabled = false;
+      fail(`Couldn’t save your choice: ${error.message || 'please try again.'}`);
+      return;
+    } finally {
+      lockButton.classList.remove('is-processing');
+      lockButton.setAttribute('aria-busy', 'false');
+      lockButton.textContent = 'Use this look';
+    }
     incrementFrameUsage(pick.frameId);
     cmd('frame', { index: pick.frame, filter: pick.filter });
     state.frame_index = pick.frame;
@@ -1197,12 +1247,11 @@
     shots = Math.max(0, Math.min(SHOT_COUNT, n));
     document.querySelectorAll('#counter span').forEach((s, i) => s.classList.toggle('on', i < shots));
     $('#shot-label').textContent = shots >= SHOT_COUNT
-      ? 'Select photos for your print below. Use refresh to retake.'
+      ? 'Select photos for your print below.'
       : shots > 0
         ? `Shot ${shots} captured. Continue when you’re ready for shot ${shots + 1}.`
         : 'Tap the button to take shot 1 of 6.';
-    $('#shutter').disabled = (phoneRetakePendingIndex !== null && !phoneRetakeReady)
-      || (shots >= SHOT_COUNT && phoneRetakePendingIndex === null);
+    $('#shutter').disabled = shots >= SHOT_COUNT;
     $('#continue').disabled = shots === 0 || shots >= SHOT_COUNT;
     renderPhonePhotoSelection();
   }
@@ -1219,13 +1268,11 @@
     document.querySelectorAll('[data-shot-preview]').forEach((button) => {
       const index = Number(button.dataset.shotPreview);
       const preview = shotPreviews[index];
-      const retakeButton = document.querySelector(`[data-shot-retake="${index}"]`);
       let image = button.querySelector('img');
       if (!preview) {
         image?.remove();
         button.classList.remove('has-photo');
         button.disabled = true;
-        if (retakeButton) retakeButton.disabled = true;
         return;
       }
       if (!image) {
@@ -1236,7 +1283,6 @@
       image.src = preview;
       button.classList.add('has-photo');
       button.disabled = false;
-      if (retakeButton) retakeButton.disabled = phoneSelectionSubmitted;
     });
     renderPhonePhotoSelection();
   }
@@ -1262,24 +1308,14 @@
   document.querySelectorAll('[data-shot-preview]').forEach((button) => {
     button.addEventListener('click', () => togglePhoneShotSelection(Number(button.dataset.shotPreview)));
   });
-  document.querySelectorAll('[data-shot-retake]').forEach((button) => {
-    button.addEventListener('click', () => {
-      if (phoneSelectionSubmitted) return;
-      const shotIndex = Number(button.dataset.shotRetake);
-      if (!shotPreviews[shotIndex] || phoneRetakePendingIndex !== null) return;
-      phoneRetakePendingIndex = shotIndex;
-      phoneRetakeReady = false;
-      $('#shutter').disabled = true;
-      cmd('retakeShot', { index: shotIndex });
-      $('#shot-label').textContent = `Retaking shot ${shotIndex + 1} on the booth display.`;
-      renderPhonePhotoSelection();
-    });
-  });
   $('#use-selected-photos').addEventListener('click', () => {
     const requiredCount = requiredPhonePrintCount();
     const indices = Array.from(selectedPhoneShotIndices).sort((a, b) => a - b);
-    if (shots !== SHOT_COUNT || !requiredCount || indices.length !== requiredCount || phoneSelectionSubmitted) return;
+    if (shots !== SHOT_COUNT || !requiredCount || indices.length !== requiredCount
+      || phoneSelectionSubmitted) return;
     phoneSelectionSubmitted = true;
+    phoneSelectionConfirmed = false;
+    phoneSelectionError = '';
     renderPhonePhotoSelection();
     cmd('selectPhotos', { indices });
   });
@@ -1300,6 +1336,7 @@
         `Choose ${requiredCount} photos. Remove one before choosing another.`;
       return;
     }
+    phoneSelectionError = '';
     renderPhonePhotoSelection();
   }
 
@@ -1310,34 +1347,38 @@
       const selected = selectedPhoneShotIndices.has(Number(button.dataset.shotPreview));
       button.classList.toggle('is-selected', selected);
       button.setAttribute('aria-pressed', String(selected));
-      if (phoneSelectionSubmitted) button.disabled = true;
-    });
-    document.querySelectorAll('[data-shot-retake]').forEach((button) => {
-      button.disabled = phoneSelectionSubmitted
-        || phoneRetakePendingIndex !== null
-        || !shotPreviews[Number(button.dataset.shotRetake)];
+      button.disabled = phoneSelectionSubmitted || !shotPreviews[Number(button.dataset.shotPreview)];
     });
 
     const status = $('#phone-selection-status');
     const useButton = $('#use-selected-photos');
-    if (phoneSelectionSubmitted) {
-      status.textContent = 'Your selection was sent to the display.';
+    if (phoneSelectionConfirmed) {
+      status.textContent = 'Photo selection confirmed on the display.';
+    } else if (phoneSelectionSubmitted) {
+      status.textContent = 'Selection sent. Finish editing and continue on the display.';
+    } else if (phoneSelectionError) {
+      status.textContent = phoneSelectionError;
     } else if (!requiredCount) {
       status.textContent = 'Choose a frame first to see how many photos go in the print.';
     } else {
       status.textContent = `Select ${requiredCount} photos for your print · ${selectedCount} of ${requiredCount} selected.`;
     }
     useButton.hidden = shots < SHOT_COUNT;
-    useButton.textContent = requiredCount
+    useButton.textContent = phoneSelectionConfirmed
+      ? 'Selection confirmed'
+      : phoneSelectionSubmitted
+      ? 'Selection sent'
+      : requiredCount
       ? `Use ${requiredCount} selected photos`
       : 'Use selected photos';
+    useButton.classList.remove('is-processing');
+    useButton.setAttribute('aria-busy', 'false');
     useButton.disabled = !requiredCount
       || shots < SHOT_COUNT
       || selectedCount !== requiredCount
-      || phoneRetakePendingIndex !== null
       || phoneSelectionSubmitted;
     $('#continue').hidden = shots >= SHOT_COUNT;
-    $('#shutter').hidden = shots >= SHOT_COUNT && phoneRetakePendingIndex === null;
+    $('#shutter').hidden = shots >= SHOT_COUNT;
   }
 
   function flashPage() {
@@ -1347,12 +1388,6 @@
   $('#shutter').addEventListener('click', () => {
     buzz(40);
     cmd('shoot');
-    if (phoneRetakePendingIndex !== null) {
-      phoneRetakeReady = false;
-      $('#shutter').disabled = true;
-      $('#shot-label').textContent = `Taking retake of shot ${phoneRetakePendingIndex + 1}…`;
-      return;
-    }
     $('#shot-label').textContent = `Taking shot ${Math.min(shots + 1, SHOT_COUNT)} of ${SHOT_COUNT}…`;
   });
   $('#continue').addEventListener('click', () => {

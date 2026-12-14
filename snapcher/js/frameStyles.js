@@ -62,22 +62,62 @@
     }
     return slotLayout(count).map((rect, i) => ({ ...rect, ...(styles[i] || styles[0] || {}) }));
   }
-  const FILTERS = {
-    none: 'none',
-    classicBlack: 'grayscale(1) contrast(1.35) brightness(0.92)',
-    blackAndWhite: 'grayscale(1) contrast(1.05) brightness(1.02)',
-    sepia: 'sepia(0.75) saturate(1.15) contrast(1.05) brightness(1.02)',
-    nostalgic: 'sepia(0.35) saturate(1.25) contrast(1.08) brightness(1.05) hue-rotate(-8deg)',
-    vintageFilm: 'contrast(1.1) saturate(0.85) brightness(0.95) sepia(0.15) hue-rotate(-6deg)',
-    noir: 'grayscale(1) contrast(1.5) brightness(0.85)',
-    fadedPastel: 'saturate(0.65) brightness(1.08) contrast(0.92)',
-    goldenHour: 'sepia(0.25) saturate(1.4) brightness(1.05) hue-rotate(-10deg)',
-    coolBlue: 'saturate(1.1) brightness(1.02) hue-rotate(8deg) contrast(1.05)',
-    softPortrait: 'brightness(1.08) contrast(0.94) saturate(0.88)',
-    vivid: 'saturate(1.35) contrast(1.08) brightness(1.02)',
-    matteFilm: 'contrast(0.9) brightness(1.08) saturate(0.82)',
-    warmFilm: 'sepia(0.18) saturate(1.12) contrast(1.05) brightness(1.02)'
-  };
+  const FILTER_PRESETS = [
+    { id: 'none', label: 'Original', kind: 'photo', cssFilter: 'none', swatch: 'linear-gradient(135deg,#d5e0e8 0 34%,#d9a07a 34% 64%,#617b6d 64%)' },
+    { id: 'classicBlack', label: 'Classic Black', kind: 'photo', cssFilter: 'grayscale(1) contrast(1.35) brightness(0.92)', swatch: 'linear-gradient(135deg,#c8c8c8 0 34%,#777 34% 64%,#242424 64%)' },
+    { id: 'blackAndWhite', label: 'Black & White', kind: 'photo', cssFilter: 'grayscale(1) contrast(1.05) brightness(1.02)', swatch: 'linear-gradient(135deg,#eee 0 34%,#999 34% 64%,#222 64%)' },
+    { id: 'sepia', label: 'Sepia', kind: 'photo', cssFilter: 'sepia(0.75) saturate(1.15) contrast(1.05) brightness(1.02)', swatch: 'linear-gradient(135deg,#e7d4b0 0 34%,#aa7752 34% 64%,#51402d 64%)' },
+    { id: 'nostalgic', label: 'Nostalgic', kind: 'photo', cssFilter: 'sepia(0.35) saturate(1.25) contrast(1.08) brightness(1.05) hue-rotate(-8deg)', swatch: 'linear-gradient(135deg,#ead8a9 0 34%,#ba9072 34% 64%,#657363 64%)' },
+    { id: 'vintageFilm', label: 'Vintage Film', kind: 'photo', cssFilter: 'contrast(1.1) saturate(0.85) brightness(0.95) sepia(0.15) hue-rotate(-6deg)', swatch: 'linear-gradient(135deg,#d9c7a6 0 34%,#9b7955 34% 64%,#3f5147 64%)' },
+    { id: 'noir', label: 'Noir', kind: 'photo', cssFilter: 'grayscale(1) contrast(1.5) brightness(0.85)', swatch: 'linear-gradient(135deg,#f3f3f3 0 34%,#777 34% 64%,#080808 64%)' },
+    { id: 'fadedPastel', label: 'Faded Pastel', kind: 'photo', cssFilter: 'saturate(0.65) brightness(1.08) contrast(0.92)', swatch: 'linear-gradient(135deg,#e9d8d1 0 34%,#c9aaa0 34% 64%,#a7b6ac 64%)' },
+    { id: 'goldenHour', label: 'Golden Hour', kind: 'photo', cssFilter: 'sepia(0.25) saturate(1.4) brightness(1.05) hue-rotate(-10deg)', swatch: 'linear-gradient(135deg,#ffdfa0 0 34%,#de985b 34% 64%,#786246 64%)' },
+    { id: 'coolBlue', label: 'Cool Blue', kind: 'photo', cssFilter: 'saturate(1.1) brightness(1.02) hue-rotate(8deg) contrast(1.05)', swatch: 'linear-gradient(135deg,#d7e8f4 0 34%,#7b9fbb 34% 64%,#344b63 64%)' },
+    { id: 'softPortrait', label: 'Soft Portrait', kind: 'photo', cssFilter: 'brightness(1.08) contrast(0.94) saturate(0.88)', swatch: 'linear-gradient(135deg,#f1d8c8 0 34%,#d89d80 34% 64%,#8d756e 64%)' },
+    { id: 'vivid', label: 'Vivid', kind: 'photo', cssFilter: 'saturate(1.35) contrast(1.08) brightness(1.02)', swatch: 'linear-gradient(135deg,#ffd23f 0 34%,#ef476f 34% 64%,#118ab2 64%)' },
+    { id: 'matteFilm', label: 'Matte Film', kind: 'photo', cssFilter: 'contrast(0.9) brightness(1.08) saturate(0.82)', swatch: 'linear-gradient(135deg,#ded6c8 0 34%,#a9917c 34% 64%,#59665b 64%)' },
+    { id: 'warmFilm', label: 'Warm Film', kind: 'photo', cssFilter: 'sepia(0.18) saturate(1.12) contrast(1.05) brightness(1.02)', swatch: 'linear-gradient(135deg,#ffe0a3 0 34%,#d78b5e 34% 64%,#715242 64%)' },
+    { id: 'portraWarm', label: 'Portra Warm', kind: 'photo', cssFilter: 'sepia(0.12) saturate(0.92) contrast(0.96) brightness(1.06) hue-rotate(-5deg)', swatch: 'linear-gradient(135deg,#f4d7b4 0 34%,#c88d70 34% 64%,#7d7566 64%)' },
+    { id: 'velviaVivid', label: 'Velvia Vivid', kind: 'photo', cssFilter: 'saturate(1.5) contrast(1.12) brightness(1.02)', swatch: 'linear-gradient(135deg,#ffcf52 0 34%,#e84062 34% 64%,#287bb0 64%)' },
+    { id: 'tealAmber', label: 'Teal & Amber', kind: 'photo', cssFilter: 'sepia(0.16) saturate(1.2) contrast(1.08) hue-rotate(-14deg)', swatch: 'linear-gradient(135deg,#f5c27b 0 34%,#c06c50 34% 64%,#287c82 64%)' },
+    { id: 'cyberNeon', label: 'Cyber Neon', kind: 'photo', cssFilter: 'saturate(1.5) contrast(1.14) hue-rotate(18deg)', swatch: 'linear-gradient(135deg,#ff5ab5 0 34%,#7855e8 34% 64%,#23c9dc 64%)' },
+    { id: 'moodyTeal', label: 'Moody Teal', kind: 'photo', cssFilter: 'saturate(1.02) contrast(1.14) brightness(0.94) hue-rotate(10deg)', swatch: 'linear-gradient(135deg,#b6c8be 0 34%,#527c7e 34% 64%,#263d4a 64%)' },
+    { id: 'polaroidFade', label: 'Polaroid Fade', kind: 'photo', cssFilter: 'sepia(0.12) saturate(0.78) contrast(0.9) brightness(1.1)', swatch: 'linear-gradient(135deg,#f3e7d2 0 34%,#c9a88b 34% 64%,#7d8171 64%)' },
+    { id: 'cleanPortrait', label: 'Clean Portrait', kind: 'photo', cssFilter: 'brightness(1.05) contrast(0.96) saturate(0.94)', swatch: 'linear-gradient(135deg,#f4dcca 0 34%,#cf9e80 34% 64%,#83918a 64%)' },
+    { id: 'lark', label: 'Lark Inspired', kind: 'photo', cssFilter: 'brightness(1.08) contrast(0.94) saturate(0.88)', swatch: 'linear-gradient(135deg,#e6dfbf 0 34%,#c49b78 34% 64%,#78928c 64%)' },
+    { id: 'gingham', label: 'Gingham Inspired', kind: 'photo', cssFilter: 'brightness(1.06) contrast(0.92) saturate(0.9) hue-rotate(-5deg)', swatch: 'linear-gradient(135deg,#e8d9bf 0 34%,#c58d78 34% 64%,#82918a 64%)' },
+    { id: 'moon', label: 'Moon Inspired', kind: 'photo', cssFilter: 'grayscale(1) contrast(0.96) brightness(1.1)', swatch: 'linear-gradient(135deg,#f0f0f0 0 34%,#a4a4a4 34% 64%,#424242 64%)' },
+    { id: 'juno', label: 'Juno Inspired', kind: 'photo', cssFilter: 'contrast(1.12) saturate(1.22) brightness(1.02)', swatch: 'linear-gradient(135deg,#f4d15d 0 34%,#db6f65 34% 64%,#457f98 64%)' },
+    { id: 'crema', label: 'Crema Inspired', kind: 'photo', cssFilter: 'sepia(0.18) contrast(0.94) brightness(1.06) saturate(0.92)', swatch: 'linear-gradient(135deg,#f2dfbd 0 34%,#c89b73 34% 64%,#78806d 64%)' },
+    { id: 'fxOldFilm', label: 'Old Film · Live', kind: 'webgl', pixiFilter: 'OldFilmFilter', swatch: 'linear-gradient(135deg,#e6cf9a 0 34%,#8c7146 34% 64%,#332c22 64%)' },
+    { id: 'fxCrt', label: 'CRT · Live', kind: 'webgl', pixiFilter: 'CRTFilter', swatch: 'repeating-linear-gradient(0deg,#183c52 0 3px,#3c8292 3px 4px)' },
+    { id: 'fxGlitch', label: 'Glitch · Live', kind: 'webgl', pixiFilter: 'GlitchFilter', swatch: 'linear-gradient(135deg,#ee315d 0 34%,#f8e448 34% 64%,#2987d3 64%)' },
+    { id: 'fxRgbSplit', label: 'RGB Split · Live', kind: 'webgl', pixiFilter: 'RGBSplitFilter', swatch: 'linear-gradient(135deg,#ff3c64 0 34%,#48e2cc 34% 64%,#4253dc 64%)' },
+    { id: 'fxBulge', label: 'Bulge & Pinch · Live', kind: 'webgl', pixiFilter: 'BulgePinchFilter', swatch: 'radial-gradient(circle,#fff 0 15%,#73a7cb 16% 45%,#202e57 75%)' },
+    { id: 'fxTwist', label: 'Twist · Live', kind: 'webgl', pixiFilter: 'TwistFilter', swatch: 'conic-gradient(#f75c68,#edc34a,#58bca5,#5965c9,#f75c68)' },
+    { id: 'fxPixelate', label: 'Pixelate · Live', kind: 'webgl', pixiFilter: 'PixelateFilter', swatch: 'linear-gradient(90deg,#f0644f 50%,#263e78 50%) 0 0/12px 12px' },
+    { id: 'fxHalftone', label: 'Halftone · Live', kind: 'webgl', pixiFilter: 'DotFilter', swatch: 'radial-gradient(#172238 1px,transparent 1.5px) 0 0/5px 5px,#e6bc53' },
+    { id: 'fxAscii', label: 'ASCII · Live', kind: 'webgl', pixiFilter: 'AsciiFilter', swatch: 'repeating-linear-gradient(90deg,#152641 0 2px,#e5e9ef 2px 4px)' },
+    { id: 'fxGodray', label: 'God Rays · Live', kind: 'webgl', pixiFilter: 'GodrayFilter', swatch: 'radial-gradient(circle at 30% 25%,#fff5b4,#e8a34a 30%,#383e69 75%)' },
+    { id: 'fxBloom', label: 'Bloom · Live', kind: 'webgl', pixiFilter: 'BloomFilter', swatch: 'radial-gradient(circle,#fff7bc,#f4a44b 35%,#583c84 75%)' },
+    { id: 'fxAdvancedBloom', label: 'Advanced Bloom · Live', kind: 'webgl', pixiFilter: 'AdvancedBloomFilter', swatch: 'radial-gradient(circle,#fff,#ff7997 30%,#493a90 75%)' },
+    { id: 'fxOutline', label: 'Outline · Live', kind: 'webgl', pixiFilter: 'OutlineFilter', swatch: 'linear-gradient(135deg,#fbf5e8 0 34%,#f18a5e 34% 64%,#304b74 64%)' },
+    { id: 'fxCrossHatch', label: 'Crosshatch · Live', kind: 'webgl', pixiFilter: 'CrossHatchFilter', swatch: 'repeating-linear-gradient(45deg,#333 0 2px,#eee 2px 5px)' },
+    { id: 'fxEmboss', label: 'Emboss · Live', kind: 'webgl', pixiFilter: 'EmbossFilter', swatch: 'linear-gradient(135deg,#f3f4f6 0 34%,#9ca3af 34% 64%,#4b5563 64%)' },
+    { id: 'fxShockwave', label: 'Shockwave · Live', kind: 'webgl', pixiFilter: 'ShockwaveFilter', swatch: 'radial-gradient(circle,transparent 35%,#f4cb64 36% 40%,#4a75a4 41% 65%,#26314e 66%)' },
+    { id: 'fxZoomBlur', label: 'Zoom Blur · Live', kind: 'webgl', pixiFilter: 'ZoomBlurFilter', swatch: 'radial-gradient(circle,#f9e3b4 0 15%,#ec7c57 16% 36%,#514d91 70%)' },
+    { id: 'fxRadialBlur', label: 'Radial Blur · Live', kind: 'webgl', pixiFilter: 'RadialBlurFilter', swatch: 'conic-gradient(#f2cf66,#e8765b,#7c63a8,#67a9a0,#f2cf66)' },
+    { id: 'fxTiltShift', label: 'Tilt Shift · Live', kind: 'webgl', pixiFilter: 'TiltShiftFilter', swatch: 'linear-gradient(0deg,#486b84 0 30%,#e9c27b 48%,#72956e 70%)' },
+    { id: 'fxAdjustment', label: 'Color Adjust · Live', kind: 'webgl', pixiFilter: 'AdjustmentFilter', swatch: 'linear-gradient(135deg,#f2d36a 0 34%,#ea715e 34% 64%,#387e9c 64%)' }
+  ];
+  const FILTERS = Object.fromEntries(FILTER_PRESETS.map((preset) => [
+    preset.id,
+    preset.kind === 'photo' ? preset.cssFilter : 'none'
+  ]));
+  const FILTER_PRESETS_BY_ID = new Map(FILTER_PRESETS.map((preset) => [preset.id, preset]));
+  function getFilterPreset(id) {
+    return FILTER_PRESETS_BY_ID.get(id) || null;
+  }
   const BUILTIN_FRAMES = [
     
   ];
@@ -142,17 +182,17 @@
   }
   /** A small reusable neutral-gray placeholder, used where a thumbnail needs
   * to preview a slot before a real photo exists. */
-  let placeholderImg = null;
-  function getPlaceholderImage() {
-    if (placeholderImg) return placeholderImg;
+  const placeholderImages = new Map();
+  function getPlaceholderImage(fillStyle = 'rgba(0,0,0,0.16)') {
+    if (placeholderImages.has(fillStyle)) return placeholderImages.get(fillStyle);
     const c = document.createElement('canvas');
     c.width = 40;
     c.height = 40;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.fillStyle = fillStyle;
     ctx.fillRect(0, 0, 40, 40);
-    placeholderImg = c;
-    return placeholderImg;
+    placeholderImages.set(fillStyle, c);
+    return c;
   }
   function drawStretched(ctx, img, dx, dy, dw, dh) {
     ctx.drawImage(img, dx, dy, dw, dh);
@@ -383,6 +423,8 @@
     setFrameRegistry,
     setCustomFrames,
     FILTERS,
+    FILTER_PRESETS,
+    getFilterPreset,
     getFrame,
     getFrameFormat,
     getFrameDimensions,

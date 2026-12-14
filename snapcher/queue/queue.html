@@ -97,6 +97,7 @@
   <div class="choices" id="frame-list"></div>
   <span class="section-label">Filter</span>
   <div class="choices choices--row" id="filter-list"></div>
+  <p id="filter-required-status" class="form-note" role="status" hidden>Choose a filter before using this look. Original is also a valid choice.</p>
   <label class="pick-extra-print-label" for="pick-extra-prints">
     Extra physical prints (<span data-pricing="extra-unit">loading price…</span> each)
   </label>
@@ -112,27 +113,21 @@
   <div class="shot-preview-grid" id="shot-preview-grid" aria-label="Your photos">
     <div class="phone-shot-preview-wrap">
       <button class="phone-shot-preview" type="button" data-shot-preview="0" aria-label="Select shot 1" aria-pressed="false" disabled><span>1</span></button>
-      <button class="phone-shot-retake" type="button" data-shot-retake="0" aria-label="Retake shot 1" title="Retake shot 1" disabled><i class="ri-refresh-line" aria-hidden="true"></i><span>Retake</span></button>
     </div>
     <div class="phone-shot-preview-wrap">
       <button class="phone-shot-preview" type="button" data-shot-preview="1" aria-label="Select shot 2" aria-pressed="false" disabled><span>2</span></button>
-      <button class="phone-shot-retake" type="button" data-shot-retake="1" aria-label="Retake shot 2" title="Retake shot 2" disabled><i class="ri-refresh-line" aria-hidden="true"></i><span>Retake</span></button>
     </div>
     <div class="phone-shot-preview-wrap">
       <button class="phone-shot-preview" type="button" data-shot-preview="2" aria-label="Select shot 3" aria-pressed="false" disabled><span>3</span></button>
-      <button class="phone-shot-retake" type="button" data-shot-retake="2" aria-label="Retake shot 3" title="Retake shot 3" disabled><i class="ri-refresh-line" aria-hidden="true"></i><span>Retake</span></button>
     </div>
     <div class="phone-shot-preview-wrap">
       <button class="phone-shot-preview" type="button" data-shot-preview="3" aria-label="Select shot 4" aria-pressed="false" disabled><span>4</span></button>
-      <button class="phone-shot-retake" type="button" data-shot-retake="3" aria-label="Retake shot 4" title="Retake shot 4" disabled><i class="ri-refresh-line" aria-hidden="true"></i><span>Retake</span></button>
     </div>
     <div class="phone-shot-preview-wrap">
       <button class="phone-shot-preview" type="button" data-shot-preview="4" aria-label="Select shot 5" aria-pressed="false" disabled><span>5</span></button>
-      <button class="phone-shot-retake" type="button" data-shot-retake="4" aria-label="Retake shot 5" title="Retake shot 5" disabled><i class="ri-refresh-line" aria-hidden="true"></i><span>Retake</span></button>
     </div>
     <div class="phone-shot-preview-wrap">
       <button class="phone-shot-preview" type="button" data-shot-preview="5" aria-label="Select shot 6" aria-pressed="false" disabled><span>6</span></button>
-      <button class="phone-shot-retake" type="button" data-shot-retake="5" aria-label="Retake shot 6" title="Retake shot 6" disabled><i class="ri-refresh-line" aria-hidden="true"></i><span>Retake</span></button>
     </div>
   </div>
   <p id="phone-selection-status" class="phone-selection-status" role="status" aria-live="polite"></p>
@@ -293,6 +288,7 @@
 
     <h3>10. Service providers and disclosures</h3>
     <p>To operate the service, information may be processed by Supabase (queue, real-time updates, and optional push-subscription storage), Google services used to upload and host photo files, GitHub Pages (the public queue/photo website), and the browser/device push service that delivers notifications. The booth attendant and authorized event organizer may also handle information needed to run the event and resolve service issues. These providers process information under their own services and policies; some may store or process it outside the Philippines.</p>
+    <p>Optional subject cutouts are processed on the booth computer using an open-source background-removal model. The booth may download model files from IMG.LY the first time this feature is used; session photos are not uploaded to IMG.LY.</p>
     <p>ArcherStudio does not otherwise disclose personal information except to provide the service, with your permission, to protect safety or rights, or when disclosure is required or permitted by law. Providers may have their own retention, security, and international-transfer practices.</p>
 
     <h3>11. Retention and deletion</h3>

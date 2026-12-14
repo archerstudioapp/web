@@ -214,7 +214,6 @@
       $('#btn-force-ready')?.click();
     },
     continue() { $('#btn-force-ready')?.click(); },
-    retakeShot({ index }) { remote('retake-shot', { index }); },
     previews() { sendCaptureProgress(); }
   };
 
@@ -237,6 +236,24 @@
   function remote(action, detail = {}) {
     window.dispatchEvent(new CustomEvent('archer:remote', { detail: { action, ...detail } }));
   }
+  function syncControlLook() {
+    if (!active || applyingRemote || current()?.status !== 'called') return;
+    const frameId = document.querySelector('#frame-grid .is-selected')?.dataset.frameId;
+    const filter = document.querySelector('#control-filter-grid .is-selected')?.dataset.filter || 'none';
+    if (!frameId || !Object.prototype.hasOwnProperty.call(ArcherFrames.FILTERS, filter)) return;
+    if (active.look?.frameId === frameId && active.look.filter === filter) return;
+
+    active.look = { frameId, filter };
+    liveFrameId = frameId;
+    liveFrameFormat = ArcherFrames.getFrameFormat(frameId);
+    liveFilter = filter;
+    ticketChannel?.send({
+      type: 'broadcast',
+      event: 'look-sync',
+      payload: { id: active.id, frameId, filter }
+    });
+  }
+  window.addEventListener('archer:filter-changed', syncControlLook);
   window.addEventListener('archer:progress', (event) => {
     if (!active || !ticketChannel) return;
     const { preview, previewIndex } = event.detail || {};
@@ -258,14 +275,14 @@
     });
   });
 
-  window.addEventListener('archer:retake-ready', (event) => {
+  window.addEventListener('archer:photo-selection-error', (event) => {
     if (!active || !ticketChannel) return;
     ticketChannel.send({
       type: 'broadcast',
-      event: 'retake-ready',
-      payload: { id: active.id, shot: event.detail?.shot }
+      event: 'photo-selection-error',
+      payload: { id: active.id, message: String(event.detail?.message || 'The photo selection could not be applied.') }
     }).then((status) => {
-      if (status !== 'ok') console.error('Could not notify the customer that the retake is ready:', status);
+      if (status !== 'ok') console.error('Could not send the photo-selection error to the customer:', status);
     });
   });
 
@@ -600,17 +617,7 @@
     }
     if ($('#screen-payment')?.classList.contains('is-active') && !active.paymentSynced) {
       active.paymentSynced = true;
-      // If the attendant chose the look on the control, mirror it onto the phone.
-      const frameId = document.querySelector('#frame-grid .is-selected')?.dataset.frameId;
-      const filter = document.querySelector('#control-filter-grid .is-selected')?.dataset.filter || 'none';
-      if (frameId && (!active.look || active.look.frameId !== frameId || active.look.filter !== filter)) {
-        active.look = { frameId, filter };
-        liveFrameId = frameId;
-        liveFrameFormat = ArcherFrames.getFrameFormat(frameId);
-        liveFilter = filter;
-        ticketChannel?.send({ type: 'broadcast', event: 'look-sync', payload: { id: active.id, frameId, filter } });
-        load().then(ping).catch(() => {});
-      }
+      syncControlLook();
     }
     if (!$('#access-overlay').hidden && !active.finishStarted) {
       active.finishStarted = true;
@@ -722,7 +729,10 @@
     const { frameId, format } = event.detail || {};
     if (frameId) liveFrameId = frameId;
     if (format) liveFrameFormat = format;
-    if (current()?.status === 'called') load().then(ping).catch(() => {});
+    if (current()?.status === 'called') {
+      syncControlLook();
+      load().then(ping).catch(() => {});
+    }
   });
 
   const dock = $('#control-queue-panel');
