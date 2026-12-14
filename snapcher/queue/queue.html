@@ -68,7 +68,7 @@
     <div><p id="serving" class="muted"></p><p class="queue-hint">We’ll buzz your phone when it’s your turn.</p></div>
   </div>
   <div class="push-opt-in">
-    <button class="btn btn--ghost" id="push-toggle" type="button"><i class="ri-notification-3-line" aria-hidden="true"></i>Enable call notifications</button>
+    <button class="btn btn--ghost" id="push-toggle" type="button"><i class="ri-notification-3-line" aria-hidden="true"></i>Enable notifications</button>
     <p id="push-status" class="form-note" role="status">Get a notification when the booth calls your number, even if you leave this page.</p>
   </div>
 </section>
@@ -318,6 +318,21 @@
 </dialog>
 
 
+
+<dialog class="notify-dialog" id="notify-dialog" aria-labelledby="notify-title">
+  <img src="icon-192.png" alt="" width="64" height="64" />
+  <h2 id="notify-title">Turn on notifications</h2>
+  <p>We’ll alert you when:</p>
+  <ul>
+    <li><i class="ri-phone-line" aria-hidden="true"></i>You’re next, and when you’re called</li>
+    <li><i class="ri-loader-4-line" aria-hidden="true"></i>Your photos are being created</li>
+    <li><i class="ri-image-line" aria-hidden="true"></i>Your photos are ready</li>
+    <li><i class="ri-skip-forward-line" aria-hidden="true"></i>Your number is skipped</li>
+  </ul>
+  <p class="form-note">Keep this page open in the background to get every update.</p>
+  <button class="btn" type="button" id="notify-allow">Allow notifications</button>
+  <button class="btn btn--ghost" type="button" id="notify-later">Not now</button>
+</dialog>
 
 <div class="flash" id="flash"></div>
 

@@ -10,6 +10,9 @@ self.addEventListener('push', (event) => {
     body: payload.body || 'The booth is ready for you. Please come to the booth.',
     tag: payload.tag || 'archerstudio-queue-call',
     renotify: true,
+    icon: './icon-192.png',
+    badge: './badge-96.png',
+    vibrate: [350, 160, 350],
     data: { url: payload.url || './queue.html' }
   }));
 });

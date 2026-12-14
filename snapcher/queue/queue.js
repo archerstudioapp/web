@@ -135,7 +135,9 @@
 
   function shouldHidePaymentPanel() {
     const activeView = document.querySelector('[data-view]:not([hidden])')?.dataset.view || '';
-    return state?.status === 'in_session'
+    return !state
+      || state.status === 'waiting'
+      || state.status === 'in_session'
       || state?.status === 'skipped'
       || activeView === 'pick'
       || activeView === 'shoot'
@@ -386,6 +388,70 @@
     }
   });
 
+  // ---------- Status notifications ----------
+  const NOTIFY_KEY = 'archer-notify';
+  let notifiedKey = null, promptedTicket = null;
+  const notifyModal = $('#notify-dialog');
+
+  function readPref() { try { return localStorage.getItem(NOTIFY_KEY); } catch { return null; } }
+  function savePref(on) { try { localStorage.setItem(NOTIFY_KEY, on ? '1' : '0'); } catch { /* storage blocked */ } }
+  function alertsOn() {
+    return 'Notification' in window && Notification.permission === 'granted'
+      && (readPref() === '1' || (readPref() === null && !!pushSubscription));
+  }
+
+  async function showStatusNotification(title, body) {
+    if (!alertsOn() || !('serviceWorker' in navigator)) return;
+    try {
+      const registration = await navigator.serviceWorker.getRegistration('./');
+      await registration?.showNotification(title, {
+        body,
+        tag: 'archerstudio-queue-status',
+        renotify: true,
+        icon: './icon-192.png',
+        badge: './badge-96.png',
+        data: { url: './queue.html' }
+      });
+    } catch (error) {
+      console.warn('Could not show the status notification:', error);
+    }
+  }
+
+  function notifyStatusChange(s) {
+    const next = s.status === 'waiting' && !(Number(s.ahead) > 0);
+    const failed = s.status === 'generating' && !!uploadFailure;
+    const key = `${s.status}:${next}:${failed}`;
+    const previous = notifiedKey;
+    notifiedKey = key;
+    if (previous === null || previous === key) return;
+    const number = `Queue number ${formatTicket(s.ticket)}`;
+    let message = null;
+    if (next) message = ['You’re next', `${number}, please stay near the booth.`];
+    // The server push already announces the call when this phone is subscribed.
+    else if (s.status === 'called' && !pushSubscription) message = ['Your turn at ArcherStudio', `${number} is being called. Please come to the booth.`];
+    else if (s.status === 'in_session') message = ['Your session is starting', 'Head to the booth and look at the big screen.'];
+    else if (failed) message = ['Your photos need attention', 'Open the queue page to try again.'];
+    else if (s.status === 'generating') message = ['Creating your photos', 'We’ll tell you when they’re ready.'];
+    else if (s.status === 'done') message = ['Your photos are ready', 'Open the queue page to get your photo code.'];
+    else if (s.status === 'skipped') message = ['We missed you', `${number} was skipped. Get a new number to rejoin.`];
+    if (message) showStatusNotification(...message);
+  }
+
+  function offerNotifications() {
+    if (!me || promptedTicket === me.id || !['waiting', 'called'].includes(state?.status)) return;
+    if (!('serviceWorker' in navigator) || !('Notification' in window)) return;
+    if (Notification.permission !== 'default' || readPref() === '0' || notifyModal.open) return;
+    promptedTicket = me.id;
+    notifyModal.showModal();
+  }
+
+  $('#notify-later').addEventListener('click', () => notifyModal.close());
+  $('#notify-allow').addEventListener('click', () => {
+    notifyModal.close();
+    unlockCallAudio();
+    togglePushNotifications();
+  });
+
   function updatePushControls(message) {
     const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
     pushToggle.hidden = !supported || !me;
@@ -399,14 +465,14 @@
       pushToggle.hidden = true;
       return;
     }
-    if (pushSubscription) {
-      const label = '<i class="ri-notification-off-line" aria-hidden="true"></i>Turn off call notifications';
+    if (alertsOn()) {
+      const label = '<i class="ri-notification-off-line" aria-hidden="true"></i>Turn off notifications';
       if (pushToggle.innerHTML !== label) pushToggle.innerHTML = label;
-      pushStatus.textContent = message || 'Call notifications are enabled on this device.';
+      pushStatus.textContent = message || 'Notifications are on for this device.';
     } else {
-      const label = '<i class="ri-notification-3-line" aria-hidden="true"></i>Enable call notifications';
+      const label = '<i class="ri-notification-3-line" aria-hidden="true"></i>Enable notifications';
       if (pushToggle.innerHTML !== label) pushToggle.innerHTML = label;
-      pushStatus.textContent = message || 'Get a notification when the booth calls your number, even if you leave this page.';
+      pushStatus.textContent = message || 'Get alerts when you’re called, and when your photos are ready.';
     }
   }
 
@@ -438,7 +504,12 @@
     pushBusy = true;
     pushToggle.disabled = true;
     try {
-      if (pushSubscription) {
+      if (alertsOn()) {
+        savePref(false);
+        if (!pushSubscription) {
+          updatePushControls('Notifications are off on this device.');
+          return;
+        }
         await callPushService({
           action: 'unsubscribe',
           booth,
@@ -452,6 +523,7 @@
         return;
       }
 
+      // An existing push subscription only needs the preference switched back on.
       const permission = Notification.permission === 'default'
         ? await Notification.requestPermission()
         : Notification.permission;
@@ -462,6 +534,8 @@
 
       pushRegistration = await navigator.serviceWorker.register('./service-worker.js');
       pushRegistration = await navigator.serviceWorker.ready;
+      savePref(true);
+      if (pushSubscription) return;
       const { publicKey } = await callPushService({ action: 'public-key' });
       if (!publicKey) throw new Error('Push notifications are not configured yet.');
       const subscription = await pushRegistration.pushManager.subscribe({
@@ -695,6 +769,8 @@
     const s = state;
     if (!s) return;
     updatePushControls();
+    notifyStatusChange(s);
+    offerNotifications();
     const changed = s.status !== lastStatus;
     lastStatus = s.status;
     if (changed && s.status === 'in_session') {
@@ -867,7 +943,7 @@
     clearLook();
     localStorage.removeItem(KEY);
     pick.frame = null; pick.frameId = null; pick.filter = 'none';
-    me = null; state = null; lastStatus = null; shots = 0; uploadFailure = null; uploadWaiting = false;
+    me = null; state = null; lastStatus = null; notifiedKey = null; shots = 0; uploadFailure = null; uploadWaiting = false;
     posOrder = null; posLoadError = ''; posEditError = '';
     updatePushControls();
     renderPaymentPanel();
@@ -1017,7 +1093,13 @@
         b.appendChild(price);
       }
       b.onclick = () => {
-        pick.frame = i;
+        const sourceIndex = frames.findIndex((sourceFrame) => {
+          const sourceId = typeof sourceFrame === 'object' ? sourceFrame.id : null;
+          const sourceName = typeof sourceFrame === 'object' ? sourceFrame.name : sourceFrame;
+          return (frameDefinition?.id && sourceId === frameDefinition.id)
+            || (!!sourceName && sourceName === name);
+        });
+        pick.frame = sourceIndex >= 0 ? sourceIndex : i;
         pick.frameId = frameDefinition?.id || null;
         list.querySelectorAll('.choice').forEach((c) => c.setAttribute('aria-pressed', String(c === b)));
         $('#lock-btn').disabled = !pick.frameId;

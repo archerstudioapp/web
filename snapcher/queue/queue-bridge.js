@@ -312,7 +312,7 @@
     document.body.dataset.filter = filter || 'none';
     remote('filter', { filter: filter || 'none' });
   }
-  const frameCards = () => [...document.querySelectorAll('#frame-grid > *')];
+  const frameCards = () => [...document.querySelectorAll('#frame-grid .frame-option')];
   const formatTicket = (ticket) => {
     const value = Number(String(ticket ?? '').replace(/^#/, ''));
     return Number.isInteger(value) && value >= 1 && value <= 9999

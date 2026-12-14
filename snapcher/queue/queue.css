@@ -201,3 +201,17 @@ input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgb
 .steps li { min-width:0; padding-top:8px; border-top:4px solid var(--line); color:var(--mute); font-size:.6875rem; font-weight:600; text-align:center; }
 .steps li.is-done { border-color:var(--accent); }
 .steps li[aria-current="step"] { border-color:var(--accent); color:var(--ink); font-weight:800; }
+
+/* Notification permission modal */
+.notify-dialog { width:min(380px,calc(100% - 32px)); max-height:calc(100dvh - 32px); padding:24px; overflow-y:auto; border:0; border-radius:var(--r-md); background:var(--paper); color:var(--ink); text-align:center; }
+.notify-dialog::backdrop { background:rgba(12,20,31,.65); }
+.notify-dialog h2 { margin:12px 0 6px; font-size:1.4rem; }
+.notify-dialog p { margin:0 0 10px; color:var(--mute); }
+.notify-dialog ul { margin:0 0 14px; padding:0; list-style:none; text-align:left; }
+.notify-dialog li { display:flex; gap:10px; padding:9px 0; border-bottom:1px solid var(--line); font-size:.9rem; }
+.notify-dialog li i { color:var(--accent); }
+.notify-dialog .btn { width:100%; margin-top:8px; }
+
+/* Frame picker spacing: categories on one swipeable row */
+.frame-category-tabs { flex-wrap:nowrap; margin:14px 0 4px; padding:2px 0 6px; overflow-x:auto; scrollbar-width:thin; }
+.frame-category-tabs button { flex:none; }
